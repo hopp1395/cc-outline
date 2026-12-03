@@ -4,6 +4,7 @@ import { AreaContext } from "../src/tui/layout.js";
 import { MouseContext } from "../src/tui/mouse.js";
 import { CopySelectionContext, Preview } from "../src/tui/Preview.js";
 import { clipboard } from "../src/tui/useClipboard.js";
+import { renderMarkdown } from "../src/render/markdown.js";
 
 const copied: string[] = [];
 const real = { ...clipboard };
@@ -141,5 +142,20 @@ it("hands a click on a mark (header or body) to onMark and one on a plain body l
     { kind: "image", n: 3 },
   ]);
   expect(clicked).toEqual([0]);
+  app.unmount();
+});
+
+it("copies table cells instead of the table's lines", async () => {
+  const lines = renderMarkdown("| k | v |\n|---|---|\n| one | two |", 28);
+  const { out, send, app } = await mount([], lines);
+  // From "k" (body row 1, column 2) to "two" (body row 3, column 9): both rows, both columns.
+  await send("\u001b[<0;23;4M", "\u001b[<32;30;6M", "\u001b[<0;30;6m");
+  expect(copied).toEqual(["k\tv\none\ttwo"]);
+  expect(out.frame).toContain("copied 2×2 cells");
+  expect(out.raw).toContain("\u001b[7m k   \u001b[27m");
+  // Within one cell, only its text.
+  await send("\u001b[<0;23;6M", "\u001b[<32;25;6M", "\u001b[<0;25;6m");
+  expect(copied.at(-1)).toBe("one");
+  expect(out.frame).toContain("copied 1 cell");
   app.unmount();
 });

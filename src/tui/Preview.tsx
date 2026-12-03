@@ -1,11 +1,11 @@
 import { Box, Text } from "ink";
 import sliceAnsi from "slice-ansi";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { openInDefaultApp } from "../open.js";
 import { AreaContext, inArea, Spinner } from "./layout.js";
 import { linkAt, markAt, stripAnsi, type Mark } from "./links.js";
 import { MouseContext, useMouse } from "./mouse.js";
-import { highlightColumns, type Point, type Selection, selectedColumns, selectedText } from "./selection.js";
+import { highlightRanges, type Point, resolveSelection, type Selection } from "./selection.js";
 import { useClipboard } from "./useClipboard.js";
 
 /** Lines scrolled per wheel step. */
@@ -215,6 +215,7 @@ export function Preview({
   // The selection counts only while the line it started in is unchanged: other lines (another entry, a new width) drop it.
   const [selection, setSelection] = useState<Selection & { region: Region; check: string }>();
   const selected = selection && source(selection.region)[selection.anchor.line] === selection.check ? selection : undefined;
+  const resolved = useMemo(() => selected && resolveSelection(source(selected.region), selected), [selected, lines, header]);
   const [copied, setCopied] = useState<string>();
   useEffect(() => {
     if (!copied) return;
@@ -246,12 +247,9 @@ export function Preview({
   };
   /** Copies the selection, if there is one with text; false otherwise. */
   const copySelection = () => {
-    if (!selected) return false;
-    const text = selectedText(source(selected.region), selected);
-    if (!text) return false;
-    const count = text.split("\n").length;
-    copy(text).then(
-      () => setCopied(`copied ${count === 1 ? "1 line" : `${count} lines`}`),
+    if (!resolved?.text) return false;
+    copy(resolved.text).then(
+      () => setCopied(`copied ${resolved.what}`),
       () => setCopied("copy failed"),
     );
     return true;
@@ -335,8 +333,8 @@ export function Preview({
     press.current = { region: "body", at: point, url, mark, line: url || mark ? undefined : index, dragged: false };
   });
   const marked = (line: string, index: number, region: Region) => {
-    const cols = selected?.region === region && selectedColumns(selected, index);
-    return cols ? highlightColumns(line, cols[0], cols[1]) : line;
+    const ranges = selected?.region === region && resolved?.cols.get(index);
+    return ranges ? highlightRanges(line, ranges) : line;
   };
   const rows: ReactNode[] = lines.slice(from, to).map((raw, i) => {
     const line = marked(raw, from + i, "body");
