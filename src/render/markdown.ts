@@ -1,6 +1,7 @@
 import { Marked, type Tokens } from "marked";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
+import { type Align, joinsIn, registerField, registerTable, type TableRow } from "./tableMap.js";
 import { terminalRenderer, withoutHyperlinks } from "./terminal.js";
 
 const cache = new Map<string, Marked>();
@@ -27,8 +28,6 @@ function rendererFor(width: number, wrap: boolean): Marked {
   }
   return m;
 }
-
-type Align = "left" | "center" | "right" | null;
 
 const bold = (s: string) => `\u001b[1m${s}\u001b[22m`;
 const dim = (s: string) => `\u001b[2m${s}\u001b[22m`;
@@ -124,17 +123,42 @@ export function renderTable(header: string[], rows: string[][], align: Align[], 
   if (!widths) return renderRecords(header, rows, width);
 
   const line = (l: string, m: string, r: string) => dim(l + widths.map((w) => "─".repeat(w + 2)).join(m) + r);
+  // Where each column's text starts: after the left border, or a cell's padding, border and padding.
+  const starts = widths.map((_, c) => 2 + widths.slice(0, c).reduce((a, w) => a + w + 3, 0));
+  const map: TableRow[] = [];
+  const out = [line("┌", "┬", "┐")];
   const row = (cells: string[], style: (s: string) => string = (s) => s) => {
     const wrapped = widths.map((w, c) => wrapCell(cells[c] ?? "", w));
     const height = Math.max(...wrapped.map((w) => w.length));
-    return Array.from({ length: height }, (_, i) =>
-      dim("│") + wrapped.map((w, c) => ` ${style(pad(w[i] ?? "", widths[c], align[c] ?? null))} `).join(dim("│")) + dim("│"),
+    map.push({ line: out.length, height, cells: wrapped.map((w, c) => ({ pieces: cellPieces(cells[c] ?? "", w, starts[c], widths[c], align[c] ?? null) })) });
+    out.push(
+      ...Array.from({ length: height }, (_, i) =>
+        dim("│") + wrapped.map((w, c) => ` ${style(pad(w[i] ?? "", widths[c], align[c] ?? null))} `).join(dim("│")) + dim("│"),
+      ),
     );
   };
-  const out = [line("┌", "┬", "┐"), ...row(header, bold)];
-  for (const r of rows) out.push(line("├", "┼", "┤"), ...row(r));
+  row(header, bold);
+  for (const r of rows) {
+    out.push(line("├", "┼", "┤"));
+    row(r);
+  }
   out.push(line("└", "┴", "┘"));
+  const lines = out.map(plain);
+  registerTable({ lines, width: stringWidth(lines[0]), starts, widths, align: header.map((_, c) => align[c] ?? null), rows: map });
   return out.join("\n");
+}
+
+const plain = (s: string) => s.replace(ANSI, "");
+
+/** Where a cell's wrapped lines `wrapped` stand in a column starting at `start`, `width` wide, and how they join. */
+function cellPieces(text: string, wrapped: string[], start: number, width: number, align: Align) {
+  const parts = wrapped.map(plain);
+  const joins = joinsIn(plain(text), parts);
+  return parts.map((part, i) => {
+    const gap = Math.max(0, width - stringWidth(part));
+    const shift = align === "right" ? gap : align === "center" ? gap >> 1 : 0;
+    return { text: part, at: start + shift, join: joins[i] };
+  });
 }
 
 function renderRecords(header: string[], rows: string[][], width: number): string {
@@ -145,7 +169,13 @@ function renderRecords(header: string[], rows: string[][], width: number): strin
       const text = name.replace(ANSI, "").trim() ? `${bold(`${name}:`)} ${row[c] ?? ""}` : (row[c] ?? "");
       const [first, ...rest] = wrapAnsi(text, width, { hard: true, trim: true }).split("\n");
       const cont = rest.length ? wrapAnsi(rest.join(" "), width - 2, { hard: true, trim: true }).split("\n") : [];
-      out.push(first, ...cont.map((l) => "  " + l));
+      const lines = [first, ...cont.map((l) => "  " + l)];
+      out.push(...lines);
+      if (cont.length) {
+        const parts = [first, ...cont].map(plain);
+        const joins = joinsIn(plain(text), parts);
+        registerField({ lines: lines.map(plain), pieces: parts.map((p, i) => ({ text: p, at: i === 0 ? 0 : 2, join: joins[i] })) });
+      }
     });
   });
   return out.join("\n");
