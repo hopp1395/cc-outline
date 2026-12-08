@@ -6,7 +6,7 @@ import { editLine, insertable, type LineState } from "../filter.js";
 import { usesPreviews } from "../switchSession.js";
 import { useCaret } from "./blink.js";
 import { LineField } from "./FilterDialog.js";
-import { bold, Dialog, dim, wrapLines, type Layout } from "./layout.js";
+import { bold, Dialog, dim, isModifiedNav, wrapLines, type Layout } from "./layout.js";
 
 const MAX_WIDTH = 72;
 
@@ -245,13 +245,14 @@ export function QuestionDialog({
     if (key.escape) return onCancel();
     if (key.tab && onLeave) return onLeave();
     if (key.tab) return go(tab + (key.shift ? -1 : 1));
+    // In a prompt line's place, Shift, Ctrl and Alt with ↑↓ Home End (Alt with ←→) move through the sessions, turns and
+    // the answer: the options and a typed answer take the keys alone.
+    if (inline && isModifiedNav(key)) return;
     const onOther = row !== undefined && "other" in row;
     // ←→ move the cursor of a typed answer; elsewhere they switch the tab.
     if ((key.leftArrow || key.rightArrow) && !key.ctrl && !key.meta && !(onOther && field[q!]!.text !== "")) return go(tab + (key.leftArrow ? -1 : 1));
     if (q === undefined) return key.return ? send(answers) : undefined;
     if (key.upArrow || key.downArrow) {
-      // In a prompt line's place, Shift+↑↓ and Ctrl+↑↓ move through the turns and sessions: the options take ↑↓ alone.
-      if (inline && (key.shift || key.ctrl || key.meta)) return;
       const count = rowsOf(q).length;
       return setCursor((all) => all.map((c, i) => (i === q ? (c + (key.upArrow ? -1 : 1) + count) % count : c)));
     }

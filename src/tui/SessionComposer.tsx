@@ -13,7 +13,7 @@ import { CommandList, pickerFirst, pickerRows, useCommandPicker, useSlashCommand
 import { useMouse } from "./mouse.js";
 import { moveRow, pastable, promptRows } from "./PromptDialog.js";
 import { annotationsOf, QuestionDialog, questionsOf, type Answer, type Question } from "./QuestionDialog.js";
-import { truncate, type Layout } from "./layout.js";
+import { isModifiedNav, truncate, type Layout } from "./layout.js";
 import { useCaret } from "./blink.js";
 import { useClipboard } from "./useClipboard.js";
 import { WAITS_IN_TERMINAL } from "./useLocalPrompt.js";
@@ -178,10 +178,10 @@ export const PEER_PROMPT_NOTE = "claude.ai delivers this as another session's me
 /** The sharper form of `PEER_PROMPT_NOTE` while the text is a `/` command: delivered as another session's message, it is plain text, not run as a command (`/clear` and the like only work typed into the session's own terminal). */
 export const PEER_SLASH_NOTE = "a / command sent this way is not run — type it in the session's own terminal";
 
-/** What moves around from a session viewer's prompt line: the turn before or after (`ChatView`'s `scrollOnly`). */
-export const SESSION_VIEWER_NAV_KEYS: readonly [string, string][] = [["⇧↑↓", "turn"]];
-/** And from the Remote Control Viewer's: the session before or after too. */
-export const RC_VIEWER_NAV_KEYS: readonly [string, string][] = [...SESSION_VIEWER_NAV_KEYS, ["^↑↓", "session"]];
+/** What moves around from a session viewer's prompt line: the turns (Ctrl) and the answer (Alt), `ChatView`'s `scrollOnly`. */
+export const SESSION_VIEWER_NAV_KEYS: readonly [string, string][] = [["^↑↓", "turn"], ["Alt↑↓", "scroll"]];
+/** And from the Remote Control Viewer's: the sessions (Shift) first. */
+export const RC_VIEWER_NAV_KEYS: readonly [string, string][] = [["⇧↑↓", "session"], ...SESSION_VIEWER_NAV_KEYS];
 
 export interface PromptChannel {
   /** Why nothing can be sent now (it runs nowhere, steer remote is off, …); the line shows it in place of the text. */
@@ -306,7 +306,7 @@ export function SessionComposer({
   /** A prompt from the prompt editor, taken as its session's draft. */
   handed?: HandedPrompt;
   /**
-   * The keys that move around while the line has them (Shift+↑↓ the turns, Ctrl+↑↓ the sessions), named last in its key help,
+   * The keys that move around while the line has them (Shift+↑↓ the sessions, Ctrl+↑↓ the turns, Alt+↑↓ the answer), named last in its key help,
    * so a narrow line drops them first: `SESSION_VIEWER_NAV_KEYS`, `RC_VIEWER_NAV_KEYS`.
    */
   navKeys?: readonly [string, string][];
@@ -343,8 +343,8 @@ export function SessionComposer({
   // Another session: its own draft, and what was asked of the one before is not "answered elsewhere".
   // Enter on a `/` command the session does not know: the text warned about, and the command it most likely meant.
   const [warned, setWarned] = useState<{ text: string; name: string; suggestion?: string }>();
-  // Another session selected while the line has the keys (Ctrl+↑↓ in the Remote Control Viewer): they stay, also where it
-  // takes no prompt (the line says why), so the next Ctrl+↑↓ goes on from here.
+  // Another session selected while the line has the keys (Shift+↑↓ in the Remote Control Viewer): they stay, also where it
+  // takes no prompt (the line says why), so the next Shift+↑↓ goes on from here.
   const keptFor = useRef<string>(undefined);
   if (keyNow.current !== draftKey) {
     keptFor.current = focused ? draftKey : undefined;
@@ -597,6 +597,8 @@ export function SessionComposer({
     (input, key) => {
       // Esc Esc is two Esc in a row: any other key in between ends the wait for the second.
       if (armed && !key.escape) setArmed(undefined);
+      // Shift, Ctrl and Alt with ↑↓ Home End (Alt with ←→ too) move through the sessions, turns and the answer: not the line's.
+      if (isModifiedNav(key)) return;
       if (stuck) {
         if (key.tab) return onFocus(false);
         if (key.escape) return typeIn("cancel");

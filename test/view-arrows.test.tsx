@@ -37,8 +37,9 @@ describe("← and → in the viewer", () => {
     // The hidden Monitor is skipped.
     await view.press("\u001b[D");
     await expect.poll(view.frame).toContain("import sessions…");
-    // Ctrl+← scrolls sideways in the views and leaves the view alone.
+    // Ctrl+← does nothing and Alt+← scrolls sideways in the views: both leave the view alone.
     await view.press("\u001b[1;5D");
+    await view.press("\u001b[1;3D");
     await view.press("\u001b[C");
     await expect.poll(view.frame).toContain("auto open");
     view.unmount();

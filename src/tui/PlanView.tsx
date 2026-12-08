@@ -30,6 +30,7 @@ import {
   orderFooter,
   Star,
   truncate,
+  sidewaysKey,
   type Layout,
 } from "./layout.js";
 import { bodyHeightBelow, fitHeader, Preview } from "./Preview.js";
@@ -70,7 +71,7 @@ function time(ts?: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** Columns moved per Ctrl+←/→ when lines are not wrapped. */
+/** Columns moved per Alt+←/→ when lines are not wrapped. */
 const HSCROLL_STEP = 8;
 
 const dim = (s: string) => `\u001b[2m${s}\u001b[22m`;
@@ -272,7 +273,8 @@ export function PlanView({ cwd, plans: presented, planMode, hasSession, layout, 
         const target = filter.nextMark(mark);
         return target !== undefined && select(target);
       }
-      if (key.ctrl && (key.leftArrow || key.rightArrow)) return shift(key.leftArrow ? -HSCROLL_STEP : HSCROLL_STEP);
+      const sideways = sidewaysKey(key);
+      if (sideways) return shift(sideways * HSCROLL_STEP);
       if (input === "w") {
         setWrap((w) => !w);
         return setHscroll(0);
@@ -385,7 +387,7 @@ export function PlanView({ cwd, plans: presented, planMode, hasSession, layout, 
           ...(previous ? [{ text: "↵ changes", on: diffOpen }] : []),
           ...markFooter(favorites.isMarked(plan?.id), markedCount),
           ...filter.footer,
-          ...(wrap ? [] : [{ text: "^←→ side", priority: 4 }]),
+          ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
           { text: "w wrap", on: wrap, priority: 2 },
           ...(plans.length > 0 ? [{ text: "End follow", on: follow, priority: 2 }] : []),
           { text: "c copy", priority: 2 },

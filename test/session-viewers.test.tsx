@@ -158,7 +158,7 @@ describe("a viewer of one session", () => {
     app.unmount();
   });
 
-  it("selects the turn before or after with Shift+↑↓ while the prompt line has the keys", async () => {
+  it("selects the turn before or after with Ctrl+↑↓ while the prompt line has the keys", async () => {
     process.env.TMUX = "/tmp/tmux";
     const ts = new Date().toISOString();
     const answer = (n: string, text: string) => ({ type: "assistant", uuid: `a${n}`, timestamp: ts, cwd, message: { id: `m${n}`, role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } });
@@ -171,15 +171,21 @@ describe("a viewer of one session", () => {
     await until(() => app.frame().includes("went on"));
     await app.press("\t");
     await until(() => app.frame().includes("Enter send"));
-    expect(app.frame()).toContain("⇧↑↓ turn");
-    // One session only: nothing to switch to.
-    expect(app.frame()).not.toContain("^↑↓ session");
+    expect(app.frame()).toContain("^↑↓ turn  Alt↑↓ scroll");
+    // One session only: nothing to switch to, and Shift+↑ does nothing.
+    expect(app.frame()).not.toContain("⇧↑↓ session");
     await app.press("\u001b[1;2A");
+    await app.press("\u001b[1;5A");
     await until(() => app.frame().includes("answer one"));
     expect(app.frame()).not.toContain("went on");
     expect(app.frame()).toContain("Enter send");
-    await app.press("\u001b[1;2B");
+    await app.press("\u001b[1;5B");
     await until(() => app.frame().includes("went on"));
+    // Back in the chat: Ctrl+↑ selects the turn before there too, like ↑.
+    await app.press("\t");
+    await until(() => !app.frame().includes("Enter send"));
+    await app.press("\u001b[1;5A");
+    await until(() => app.frame().includes("answer one"));
     app.unmount();
   });
 });

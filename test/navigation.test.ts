@@ -1,6 +1,6 @@
 import type { Key } from "ink";
 import { describe, expect, it } from "vitest";
-import { handleNavigation, markKeys, orderedNav } from "../src/tui/layout.js";
+import { handleNavigation, isModifiedNav, markKeys, orderedNav, sidewaysKey } from "../src/tui/layout.js";
 
 const key = (k: Partial<Key>): Key => k as Key;
 
@@ -31,11 +31,13 @@ describe("handleNavigation", () => {
     expect(run("", { upArrow: true }, true).calls).toEqual(["select 1"]);
   });
 
-  it("scrolls the preview by page with PgUp/PgDn and by line with Ctrl+↑↓", () => {
+  it("scrolls the preview by page with PgUp/PgDn and by line with Alt+↑↓; Ctrl+↑↓ switch entries like ↑↓", () => {
     expect(run("", { pageUp: true }).calls).toEqual(["scroll -10"]);
     expect(run("", { pageDown: true }).calls).toEqual(["scroll 10"]);
-    expect(run("", { ctrl: true, upArrow: true }).calls).toEqual(["scroll -1"]);
-    expect(run("", { ctrl: true, downArrow: true }).calls).toEqual(["scroll 1"]);
+    expect(run("", { meta: true, upArrow: true }).calls).toEqual(["scroll -1"]);
+    expect(run("", { meta: true, downArrow: true }).calls).toEqual(["scroll 1"]);
+    expect(run("", { ctrl: true, upArrow: true }).calls).toEqual(["select -1"]);
+    expect(run("", { ctrl: true, downArrow: true }, true).calls).toEqual(["select -1"]);
   });
 
   it("swallows Shift+↑↓, which only jumps between marks", () => {
@@ -48,11 +50,32 @@ describe("handleNavigation", () => {
     }
   });
 
-  it("goes to the first / last entry with Home/End and g/G, to the top / bottom of the preview with Ctrl", () => {
+  it("goes to the first / last entry with Home/End, also with Ctrl or Shift, and g/G, to the top / bottom of the preview with Alt", () => {
     expect(run("", { home: true }).calls).toEqual(["first"]);
     expect(run("G", {}).calls).toEqual(["last"]);
     expect(run("", { home: true }, true).calls).toEqual(["last"]);
-    expect(run("", { ctrl: true, end: true }).calls).toEqual(["set 100"]);
+    expect(run("", { ctrl: true, end: true }).calls).toEqual(["last"]);
+    expect(run("", { shift: true, home: true }).calls).toEqual(["first"]);
+    expect(run("", { meta: true, end: true }).calls).toEqual(["set 100"]);
+    expect(run("", { meta: true, home: true }).calls).toEqual(["set 0"]);
+  });
+});
+
+describe("the modifiers of the lists", () => {
+  it("scroll sideways with Alt+←→ only", () => {
+    expect(sidewaysKey(key({ meta: true, leftArrow: true }))).toBe(-1);
+    expect(sidewaysKey(key({ meta: true, rightArrow: true }))).toBe(1);
+    expect(sidewaysKey(key({ ctrl: true, rightArrow: true }))).toBeUndefined();
+    expect(sidewaysKey(key({ rightArrow: true }))).toBeUndefined();
+  });
+
+  it("tell a prompt line which keys move through the sessions, turns and the answer", () => {
+    for (const k of [{ shift: true, upArrow: true }, { ctrl: true, end: true }, { meta: true, downArrow: true }, { meta: true, leftArrow: true }, { shift: true, home: true }]) {
+      expect(isModifiedNav(key(k))).toBe(true);
+    }
+    for (const k of [{ upArrow: true }, { home: true }, { ctrl: true, leftArrow: true }, { shift: true, rightArrow: true }]) {
+      expect(isModifiedNav(key(k))).toBe(false);
+    }
   });
 });
 

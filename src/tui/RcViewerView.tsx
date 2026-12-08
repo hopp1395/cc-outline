@@ -25,7 +25,7 @@ import { ChatView } from "./ChatView.js";
 import { ChoiceDialog, type Choice } from "./ChoiceDialog.js";
 import { dayOf } from "./days.js";
 import { FocusContext, useFocused } from "./focus.js";
-import { EntryText, List, ScreenAsideContext, shorter, truncate, type FooterItem, type Layout } from "./layout.js";
+import { EntryText, isModifiedNav, List, ScreenAsideContext, shorter, truncate, type FooterItem, type Layout } from "./layout.js";
 import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MouseContext, MouseFilterContext, useMouse, type MouseEvent } from "./mouse.js";
 import { PromptEditor } from "./PromptEditor.js";
@@ -496,6 +496,9 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
         return setColumn("sessions");
       }
       if (column !== "sessions") return;
+      // Ctrl and Alt with ↑↓ Home End are the turns' and the answer's (the chat takes them from here too), Shift the
+      // sessions' (below, from every column).
+      if (isModifiedNav(key)) return;
       if (key.upArrow) return select(index - 1);
       if (key.downArrow) return select(index + 1);
       if (key.home || input === "g") return select(0);
@@ -506,13 +509,17 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     },
     { isActive: active && !typingInComposer && !dialog },
   );
-  // While the prompt line has the keys, Ctrl+↑↓ select the session before or after, as ↑↓ in the list do; the keys stay
-  // in the line, which shows that session's draft (Shift+↑↓, the turns, are the chat's).
+  // Shift with ↑↓ Home End selects the sessions from every column and the prompt line, as ↑↓ Home End in the list do;
+  // the keys stay where they are (in the line, which shows that session's draft). Ctrl (the turns) and Alt (the answer)
+  // are the chat's. Not while the chat's filter or a dialog of it takes the keys.
   useInput(
     (_input, key) => {
-      if ((key.upArrow || key.downArrow) && key.ctrl && !key.shift && !key.meta) select(index + (key.upArrow ? -1 : 1));
+      if (!key.shift || key.ctrl || key.meta) return;
+      if (key.upArrow || key.downArrow) select(index + (key.upArrow ? -1 : 1));
+      else if (key.home) select(0);
+      else if (key.end) select(entries.length - 1);
     },
-    { isActive: active && typingInComposer && !dialog },
+    { isActive: active && !dialog && !chatTyping && !chatModal },
   );
 
   const withAccounts = foreign.length > 0;
@@ -595,11 +602,15 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     { text: "< > | width", priority: 1 },
     ...(badge ? [usageItem] : []),
     { text: "1/2 view", priority: 1 },
+    { text: "^↑↓ turn", priority: 1 },
+    { text: "Alt↑↓ scroll", priority: 1 },
   ];
+  // The turns and the chat: the other lists' keys, last, so a narrow help line drops them first.
+  const navItems: FooterItem[] = [{ text: "⇧↑↓ session", priority: 1 }, { text: column === "chat" ? "^↑↓ turn" : "Alt↑↓ scroll", priority: 1 }];
 
   return (
     <ScreenAsideContext.Provider
-      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead: [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...(badge ? [usageItem] : [])] }}
+      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead: [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...(badge ? [usageItem] : []), ...navItems] }}
     >
       <Box flexDirection="column">
         <FocusContext.Provider value={focused && column !== "sessions" && !typingInComposer}>
@@ -616,7 +627,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             onModal={setChatModal}
             previewKeys={column === "chat"}
             scrollOnly={typingInComposer}
-            spaceMarks={false}
+            marks={false}
+            modifierKeys={active && !dialog && column === "sessions"}
             followNow={sentPrompts}
           />
           </MouseFilterContext.Provider>

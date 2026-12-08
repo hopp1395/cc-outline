@@ -91,14 +91,14 @@ describe("moreBadge", () => {
   it("centres the count and key on a background", () => {
     const badge = moreBadge("end", 15, 60);
     const plain = strip(badge);
-    expect(plain.trim()).toBe("↓ 15 more lines (ctrl+End)");
+    expect(plain.trim()).toBe("↓ 15 more lines (alt+End)");
     // 28 columns with its padding: indent (60 - 28) / 2 = 16, plus the badge's own leading space.
     expect(plain.length - plain.trimStart().length).toBe(17);
     expect(badge).toContain("\u001b[48;2;");
   });
 
-  it("points up to ctrl+Home and counts one line", () => {
-    expect(strip(moreBadge("top", 1, 60)).trim()).toBe("↑ 1 more line (ctrl+Home)");
+  it("points up to alt+Home and counts one line", () => {
+    expect(strip(moreBadge("top", 1, 60)).trim()).toBe("↑ 1 more line (alt+Home)");
   });
 
   it("drops the key, then the unit, when it does not fit", () => {

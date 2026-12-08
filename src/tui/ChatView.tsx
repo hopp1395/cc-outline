@@ -48,6 +48,7 @@ import {
   Star,
   makeScroll,
   truncate,
+  sidewaysKey,
   type Layout,
 } from "./layout.js";
 import { bodyHeightBelow, headerRows, Preview } from "./Preview.js";
@@ -85,13 +86,18 @@ interface Props {
   onTodoMade?: (listId: string) => void;
   /**
    * The prompt line below has the keys (a viewer of one session, the Remote Control Viewer): the chat only scrolls, with
-   * PgUp/PgDn, as Claude Code's does, and Shift+↑↓ select the turn before or after, as ↑↓ in the list do.
+   * PgUp/PgDn, as Claude Code's does, and takes Ctrl with ↑↓ Home End (the turns) and Alt (the answer).
    */
   scrollOnly?: boolean;
   /** The Remote Control Viewer's chat column has the keys: ↑↓ scroll the answer by line instead of switching turns. */
   previewKeys?: boolean;
-  /** Space marks the selected turn; off in the Remote Control Viewer, where Space gives the prompt line the keys. */
-  spaceMarks?: boolean;
+  /**
+   * Space marks the selected turn and Shift+↑↓ jump between marked ones; off in the Remote Control Viewer, where Space
+   * gives the prompt line the keys and Shift with ↑↓ Home End selects the sessions.
+   */
+  marks?: boolean;
+  /** Not `active` (the Remote Control Viewer's sessions column has the keys), the chat still takes Ctrl and Alt with ↑↓ Home End. */
+  modifierKeys?: boolean;
   /** Counts the prompts sent from the prompt line below: each one follows the newest turn again, where its answer comes. */
   followNow?: number;
 }
@@ -274,7 +280,7 @@ export function answerLines(turn: Turn, opts: { tools: ToolLevel; thinking: bool
   return lines;
 }
 
-/** Columns moved per Ctrl+←/→ when lines are not wrapped. */
+/** Columns moved per Alt+←/→ when lines are not wrapped. */
 const HSCROLL_STEP = 8;
 
 /** The name of the slash command a prompt runs ("/model" of "/model sonnet"); not a path such as /usr/bin. */
@@ -656,7 +662,7 @@ function time(ts?: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, liveSession = false, onTyping, onModal, onTodoMade, scrollOnly = false, previewKeys = false, spaceMarks = true, followNow = 0 }: Props) {
+export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, liveSession = false, onTyping, onModal, onTodoMade, scrollOnly = false, previewKeys = false, marks = true, modifierKeys = false, followNow = 0 }: Props) {
   const { turns, version } = transcript;
   const copy = useClipboard();
   const { listWidth, previewWidth, bodyHeight, headerHeight = bodyHeight, listHeight = bodyHeight } = layout;
@@ -848,7 +854,7 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
     if (live && !detailOpen) setPos(scroll.max);
   }, [live, detailOpen, scroll.max]);
 
-  /** Ctrl+End: the bottom of this answer; for the latest turn also resume following. */
+  /** Alt+End: the bottom of this answer; for the latest turn also resume following. */
   const jumpToTop = () => {
     if (!detailOpen && selected === last && follow) setFollow(false);
     scroll.set(0);
@@ -920,7 +926,7 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
     openInDefaultApp(file);
     notify(`opened ${attachmentTitle(item)}`);
   };
-  /** Mouse wheel over the answer: like Ctrl+↑/↓, scrolling up leaves the live end and scrolling back down rejoins it. */
+  /** Mouse wheel over the answer: like Alt+↑/↓, scrolling up leaves the live end and scrolling back down rejoins it. */
   const wheel = (delta: number) => {
     if (!detailOpen && selected === last) {
       if (delta < 0 && follow) setFollow(false);
@@ -936,11 +942,16 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
 
   useInput(
     (input, key) => {
-      // While the prompt line has the keys, only paging reaches the chat, and Shift+↑↓ select the turn before or after.
-      if (scrollOnly) {
-        if ((key.upArrow || key.downArrow) && key.shift && !key.ctrl && !key.meta) return filter.nav.select(key.upArrow ? -1 : 1);
-        if (!key.pageUp && !key.pageDown) return;
+      // The keys are elsewhere (the prompt line below, the Remote Control Viewer's sessions column): Ctrl with ↑↓ Home End
+      // still selects the turns and Alt still moves the answer; from the prompt line PgUp/PgDn page it too.
+      if (scrollOnly || !active) {
+        const nav = key.upArrow || key.downArrow || key.home || key.end;
+        const turnKey = nav && key.ctrl && !key.meta && !key.shift;
+        const answerKey = (nav || key.leftArrow || key.rightArrow) && key.meta && !key.ctrl && !key.shift;
+        if (!turnKey && !answerKey && !(scrollOnly && (key.pageUp || key.pageDown))) return;
       }
+      // Without marks (the Remote Control Viewer), Shift with ↑↓ Home End is the sessions', not the chat's.
+      if (!marks && key.shift && (key.upArrow || key.downArrow || key.home || key.end)) return;
       if (filter.handleKey(input, key)) return;
       // The Remote Control Viewer's chat column: ↑↓ scroll like the wheel, leaving and rejoining the live end.
       if (previewKeys && (key.upArrow || key.downArrow) && !key.ctrl && !key.shift && !key.meta) return wheel(key.upArrow ? -1 : 1);
@@ -953,18 +964,19 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
       if (agentPage) {
         // ↑↓ and the list switch turns, which closes the page like Esc.
         if (key.escape) return showAgent(undefined);
-        if (key.ctrl && key.end) return scroll.set(scroll.max);
+        if (key.meta && key.end) return scroll.set(scroll.max);
       }
-      if (key.ctrl && key.end) return jumpToBottom();
+      if (key.meta && key.end) return jumpToBottom();
       // Checked first because plain ↑/↓ switch turns.
-      const mark = !spaceMarks && input === " " ? undefined : markKeys(input, key);
+      const mark = marks ? markKeys(input, key) : undefined;
       if (mark === "toggle") {
         if (!current) return;
         if (favorites.isMarked(current.id)) filter.unmarking(selected);
         return favorites.toggle(current.id);
       }
       if (mark) return jumpMark(mark);
-      if (key.ctrl && (key.leftArrow || key.rightArrow)) return shift(key.leftArrow ? -HSCROLL_STEP : HSCROLL_STEP);
+      const sideways = sidewaysKey(key);
+      if (sideways) return shift(sideways * HSCROLL_STEP);
       if (input === "w") {
         setWrap((w) => !w);
         return setHscroll(0);
@@ -972,8 +984,8 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
       const page = viewport - 2;
       if (!detailOpen && selected === last) {
         // Scrolling up leaves the live end; scrolling back to the bottom rejoins it.
-        const up = key.pageUp || (key.ctrl && (key.upArrow || key.home));
-        const down = key.ctrl && key.downArrow ? 1 : key.pageDown ? page : 0;
+        const up = key.pageUp || (key.meta && (key.upArrow || key.home));
+        const down = key.meta && key.downArrow ? 1 : key.pageDown ? page : 0;
         if (up && follow) setFollow(false);
         if (down && scroll.scroll + down >= scroll.max) setFollow(true);
       }
@@ -1003,7 +1015,7 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
         );
       }
     },
-    { isActive: active && !filter.open && !attachmentsOpen && !todoOpen },
+    { isActive: (active || modifierKeys) && !filter.open && !attachmentsOpen && !todoOpen },
   );
 
   const session = path ? basename(path, ".jsonl").slice(0, 8) : "none";
@@ -1124,13 +1136,13 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
         ] : [
           { text: previewKeys ? "↑↓ scroll" : "↑↓ turn", priority: 4 },
           { text: "PgUp/Dn scroll", priority: 1 },
-          ...(wrap ? [] : [{ text: "^←→ side", priority: 4 }]),
+          ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
           // On a remote session's last turn, Enter sends to it.
           { text: "↵ prompt", on: promptOpen },
           { text: "f follow", on: follow },
           ...filter.footer,
           orderFooter(order, "oldest-first"),
-          ...markFooter(favorites.isMarked(current?.id), markedCount).filter((f) => spaceMarks || f.text !== "␣ mark"),
+          ...(marks ? markFooter(favorites.isMarked(current?.id), markedCount) : []),
           { text: toolsFooter(showTools), on: showTools !== "off", priority: 2 },
           { text: "h think", on: showThinking, priority: 2 },
           { text: "w wrap", on: wrap, priority: 2 },

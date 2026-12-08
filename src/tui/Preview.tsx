@@ -137,12 +137,12 @@ const BADGE_OFF = "\u001b[39m\u001b[49m";
 
 /**
  * The badge on the first or last row when lines are hidden that way,
- * "↓ 15 more lines (ctrl+End)", centred in `width` with a blue background.
+ * "↓ 15 more lines (alt+End)", centred in `width` with a blue background.
  * In narrow previews the key goes first, then the unit.
  */
 export function moreBadge(to: "top" | "end", count: number, width: number): string {
   const arrow = to === "top" ? "↑" : "↓";
-  const key = to === "top" ? "ctrl+Home" : "ctrl+End";
+  const key = to === "top" ? "alt+Home" : "alt+End";
   const more = `${arrow} ${count} more`;
   const unit = `${more} ${count === 1 ? "line" : "lines"}`;
   const label = [`${unit} (${key})`, unit].find((l) => l.length + 2 <= width) ?? more;
