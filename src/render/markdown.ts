@@ -1,7 +1,8 @@
 import { Marked, type Tokens } from "marked";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
-import { type Align, joinsIn, registerField, registerTable, type TableRow } from "./tableMap.js";
+import { type Align, joinsIn, registerTable, type TableRow } from "./tableMap.js";
+import { noteWrap } from "./wrapMap.js";
 import { terminalRenderer, withoutHyperlinks } from "./terminal.js";
 
 const cache = new Map<string, Marked>();
@@ -171,11 +172,7 @@ function renderRecords(header: string[], rows: string[][], width: number): strin
       const cont = rest.length ? wrapAnsi(rest.join(" "), width - 2, { hard: true, trim: true }).split("\n") : [];
       const lines = [first, ...cont.map((l) => "  " + l)];
       out.push(...lines);
-      if (cont.length) {
-        const parts = [first, ...cont].map(plain);
-        const joins = joinsIn(plain(text), parts);
-        registerField({ lines: lines.map(plain), pieces: parts.map((p, i) => ({ text: p, at: i === 0 ? 0 : 2, join: joins[i] })) });
-      }
+      noteWrap(text, lines);
     });
   });
   return out.join("\n");
@@ -186,9 +183,16 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 const PREFIX = /^(\s*(?:[*•-] |\d+\. |│ ?)?)/;
 const LEADING_SPACE = /^((?:\u001b\[[0-9;]*m)*) /;
 
-/** Hard-wraps one line, indenting continuation lines to align with the text after the prefix. */
+/** `breakLine`, its rows noted, so that a selection copies the line whole. */
 function wrapLine(line: string, width: number): string[] {
   if (stringWidth(line) <= width) return [line];
+  const rows = breakLine(line, width);
+  noteWrap(line, rows);
+  return rows;
+}
+
+/** Hard-wraps one line, indenting continuation lines to align with the text after the prefix. */
+function breakLine(line: string, width: number): string[] {
   const plain = line.replace(ANSI, "");
   const prefixWidth = stringWidth(PREFIX.exec(plain)?.[1] ?? "");
   const indent = prefixWidth > 0 && prefixWidth < width / 2 ? prefixWidth : 0;
@@ -197,7 +201,8 @@ function wrapLine(line: string, width: number): string[] {
   if (indent === 0) return [first, ...rest.map((l) => l.replace(LEADING_SPACE, "$1"))];
   if (rest.length === 0) return [first];
   // Re-wrap the remainder at the narrower width so the indentation fits.
-  const remainder = rest.join(" ").replace(/^\s+/, "");
+  // The rows keep the space they broke at (trim: false), and a word broken inside has none.
+  const remainder = rest.join("").replace(/^\s+/, "");
   const cont = wrapAnsi(remainder, width - indent, { hard: true }).split("\n");
   return [first, ...cont.map((l) => " ".repeat(indent) + l)];
 }

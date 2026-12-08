@@ -4,7 +4,6 @@ import { basename, join } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
 import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
-import wrapAnsi from "wrap-ansi";
 import { gatherExtras } from "../statusline/extras.js";
 import { isStatusLinePreset, renderStatusLine, sampleInput, STATUS_LINE_VALUES, type StatusInput, type StatusLineSetting } from "../statusline/render.js";
 import { applyStatusLine, describeStatusLine, hasOwnStatusLine, readStatusLineState, statusLineInputFile, syncStatusLineSetting } from "../statusline/setup.js";
@@ -41,6 +40,7 @@ import { levelOf, percentOf } from "../remote/usage.js";
 import { LEVEL_COLOR } from "./UsageText.js";
 import { ownSession, useAccountFlow } from "./useAccountFlow.js";
 import { renderMarkdown } from "../render/markdown.js";
+import { wrapRows } from "../render/wrapMap.js";
 import { codeSpan } from "../render/terminal.js";
 import { countFindings, countText, diagnoseGroup, DOCTOR_GROUPS, repairsOf, repairSteps, reportLines, runRepairs, type DoctorGroup, type Finding, type RepairResult } from "../doctor.js";
 import { compareVersions, installedVersion, packageRoot, remainingCommands, UPDATE_STEPS, type Release } from "../update.js";
@@ -180,8 +180,7 @@ export const plainMarks = (text: string) => text.replaceAll("`", "");
 
 /** Wraps a details text to `width`, its backticks turned into marks (not in a command's output: `marks` false), each line after `indent`. */
 const wrapText = (text: string, width: number, indent = "", marks = true) =>
-  wrapAnsi(marks ? codeMarks(text) : text, Math.max(10, width - indent.length), { hard: true })
-    .split("\n")
+  wrapRows(marks ? codeMarks(text) : text, Math.max(10, width - indent.length), { hard: true })
     .map((l) => indent + l);
 
 interface Row {
@@ -900,8 +899,7 @@ export function editorState(setup: EditorSetup): string {
 function wrapIndented(lines: string[], width: number): string[] {
   return lines.flatMap((line) => {
     const indent = /^ */.exec(line)![0];
-    return wrapAnsi(line.slice(indent.length), Math.max(10, width - indent.length), { hard: true })
-      .split("\n")
+    return wrapRows(line.slice(indent.length), Math.max(10, width - indent.length), { hard: true })
       .map((l) => indent + l);
   });
 }

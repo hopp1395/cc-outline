@@ -1,6 +1,7 @@
 import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
-import { continuesField, type Piece, type PlacedTable, type TableMap, tablesIn } from "../render/tableMap.js";
+import { type Piece, type PlacedTable, type TableMap, tablesIn } from "../render/tableMap.js";
+import { continuesLine } from "../render/wrapMap.js";
 import { stripAnsi } from "./links.js";
 
 /** A cell of the preview's lines: the line's index and a column of it before scrolling sideways. */
@@ -136,8 +137,8 @@ function markdownTable(map: TableMap, rows: number[]): string {
  * a table's cell stays in it (a part of its text, the wrapped lines joined
  * again) or, once it reaches another cell, takes whole cells, copied as tab
  * separated lines; any other drag selects lines, and copies the table rows it
- * touches as a Markdown table with its header, and wrapped "header: value"
- * fields as one line.
+ * touches as a Markdown table with its header, and a line wrapped into rows
+ * (`wrapMap.ts`, also a "header: value" field) as the one line it was.
  */
 export function resolveSelection(lines: readonly string[], sel: Selection): Resolved {
   const tables = tablesIn(lines);
@@ -223,7 +224,7 @@ function resolveLines(lines: readonly string[], sel: Selection, tables: PlacedTa
   const cols = new Map<number, [number, number][]>();
   const parts: string[] = [];
   const done = new Set<PlacedTable>();
-  // Whether the last part is a line of text, which a wrapped field's next line may join.
+  // Whether the last part is a line of text, which the next row of its wrapped line joins.
   let text = false;
   for (let i = start.line; i <= end.line && i < lines.length; i++) {
     const t = tableAt(tables, i);
@@ -247,10 +248,13 @@ function resolveLines(lines: readonly string[], sel: Selection, tables: PlacedTa
     if (range) cols.set(i, [range]);
     const plain = stripAnsi(lines[i]);
     const width = stringWidth(plain);
-    const field = text && range ? continuesField(lines, i) : undefined;
-    if (field && range) parts[parts.length - 1] += field.join + sliceAnsi(plain, Math.max(range[0], field.at), Math.min(range[1], width)).trimEnd();
-    else parts.push(range ? sliceAnsi(plain, range[0], Math.min(range[1], width)).trimEnd() : "");
-    text = true;
+    const row = text && range ? continuesLine(lines, i) : undefined;
+    if (row && range) {
+      const rest = sliceAnsi(plain, Math.max(range[0], row.at), Math.min(range[1], width)).trimEnd();
+      const last = parts[parts.length - 1];
+      parts[parts.length - 1] = last && rest ? last + row.join + rest : last + rest;
+    } else parts.push(range ? sliceAnsi(plain, range[0], Math.min(range[1], width)).trimEnd() : "");
+    text = range !== undefined;
   }
   const copied = parts.join("\n");
   return { cols, text: copied, what: linesWhat(copied) };

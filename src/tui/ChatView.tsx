@@ -3,8 +3,8 @@ import { Text, useInput } from "ink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
-import wrapAnsi from "wrap-ansi";
 import { renderMarkdown, stripBoxes } from "../render/markdown.js";
+import { wrapRows } from "../render/wrapMap.js";
 import { haystack } from "../filter.js";
 import { attachmentFile, attachmentTitle, itemOfMark, markedPrompt, turnAttachments, type AttachmentItem } from "../attachments.js";
 import { openInDefaultApp } from "../open.js";
@@ -210,8 +210,7 @@ export function recapLines(text: string, width: number, wrap: boolean): string[]
 export function noticeLines(b: NoticeBlock, width: number): string[] {
   const lead = b.level === "warning" ? "⚠ " : "· ";
   const style = b.level === "warning" ? yellow : dim;
-  return wrapAnsi(b.text, Math.max(10, width - 2), { hard: true })
-    .split("\n")
+  return wrapRows(b.text, Math.max(10, width - 2), { hard: true })
     .map((l, i) => style((i === 0 ? lead : "  ") + l));
 }
 
@@ -308,8 +307,7 @@ export function promptHeader(
   const summary = attachmentSummary(attachments, shots, true);
   // The stats always show; the prompt is cut first.
   const rows = Math.min(PROMPT_PREVIEW_LINES, headerRows(height - (summary ? 2 : 0) - statsRows(stats).length * 2) - 1);
-  const wrapped = wrapAnsi(shortened, width - 2, { hard: true })
-    .split("\n")
+  const wrapped = wrapRows(shortened, width - 2, { hard: true })
     .filter((l) => l.trim());
   const shown = wrapped.slice(0, rows);
   if (shown.length < wrapped.length) shown[rows - 1] = truncate(shown[rows - 1] + "…", width - 2);
@@ -460,7 +458,7 @@ export function turnDetailLines(turn: Turn, agents: AgentRun[], width: number, c
   return [
     cyan("$ ") + bold("Details"),
     rule(width),
-    ...lines.flatMap((l) => wrapAnsi(l, width, { hard: true, trim: false }).split("\n")),
+    ...lines.flatMap((l) => wrapRows(l, width, { hard: true, trim: false })),
   ];
 }
 
@@ -616,7 +614,7 @@ function fullPrompt(turn: Turn, width: number, cwd: string): { header: string[];
   if (turn.continuation) {
     return {
       header: [blue("⤷ ") + bold("Session continued") + dim(" · ↵/esc back to answer"), rule(width)],
-      lines: [turn.prompt, "", ...continuationDetails(turn.continuation)].flatMap((l) => wrapAnsi(l, width, { hard: true }).split("\n")),
+      lines: [turn.prompt, "", ...continuationDetails(turn.continuation)].flatMap((l) => wrapRows(l, width, { hard: true })),
     };
   }
   const n = turn.notification;
@@ -640,9 +638,9 @@ function fullPrompt(turn: Turn, width: number, cwd: string): { header: string[];
   return {
     header: [cyan("❯ ") + `\u001b[1m${n?.kind === "handback" ? "Agent report" : n?.kind === "message" ? "Message" : n ? "Task notification" : "Prompt"}\u001b[22m` + dim(" · ↵/esc back to answer"), rule(width)],
     lines: [
-      ...wrapAnsi(markedPrompt(turn.prompt, (turn.attachments ?? []).filter((a) => a.kind === "image").length, true), width, { hard: true, trim: false }).split("\n"),
+      ...wrapRows(markedPrompt(turn.prompt, (turn.attachments ?? []).filter((a) => a.kind === "image").length, true), width, { hard: true, trim: false }),
       ...result,
-      ...attachmentLines(turn, cwd).flatMap((l) => wrapAnsi(l, width, { hard: true, trim: false }).split("\n")),
+      ...attachmentLines(turn, cwd).flatMap((l) => wrapRows(l, width, { hard: true, trim: false })),
     ],
   };
 }
