@@ -677,6 +677,83 @@ describe("the Remote Control Viewer's prompt line", () => {
     view.unmount();
   });
 
+  it("selects the turns with Shift+↑↓ and the sessions with Ctrl+↑↓ from the line, which keeps the keys", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    idleSession("s-b", "second work", 10, process.ppid);
+    // An ended session below them: it takes no prompt.
+    const ts = new Date(Date.now() - 20 * 60_000).toISOString();
+    const ended = join(projectDir(cwd), "s-c.jsonl");
+    writeFileSync(
+      ended,
+      [
+        { type: "user", uuid: "s-c-u", timestamp: ts, cwd, message: { role: "user", content: "prompt of ended work" } },
+        { type: "assistant", uuid: "s-c-a", timestamp: ts, cwd, message: { id: "s-c-m", role: "assistant", content: [{ type: "text", text: "answer of ended work" }], stop_reason: "end_turn" } },
+        { type: "custom-title", customTitle: "ended work", sessionId: "s-c" },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join("\n") + "\n",
+    );
+    utimesSync(ended, new Date(ts), new Date(ts));
+    // A second turn in the first session.
+    const file = join(projectDir(cwd), "s-a.jsonl");
+    const turn = (n: string, prompt: string, answer: string) => {
+      const now = new Date().toISOString();
+      appendFileSync(
+        file,
+        [
+          { type: "user", uuid: `s-a-u${n}`, timestamp: now, cwd, message: { role: "user", content: prompt } },
+          { type: "assistant", uuid: `s-a-a${n}`, timestamp: now, cwd, message: { id: `s-a-m${n}`, role: "assistant", content: [{ type: "text", text: answer }], stop_reason: "end_turn" } },
+        ]
+          .map((e) => JSON.stringify(e))
+          .join("\n") + "\n",
+      );
+    };
+    turn("2", "go on", "went on");
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    await until(() => view.frame().includes("went on") && view.frame().includes("ended work"));
+    await view.press(" ");
+    await until(() => view.frame().includes("Enter send"));
+    expect(view.frame()).toContain("⇧↑↓ turn  ^↑↓ session");
+
+    // Shift+↑: the turn before, the keys still in the line.
+    await view.press("\u001b[1;2A");
+    await until(() => view.frame().includes("answer of first work"));
+    expect(view.frame()).not.toContain("went on");
+    expect(view.frame()).toContain("Enter send");
+    await view.press("\u001b[1;2B");
+    await until(() => view.frame().includes("went on"));
+    await view.press("\u001b[1;2A");
+    await until(() => view.frame().includes("answer of first work"));
+
+    // A prompt sent from an older turn: the chat follows the newest again, where its answer comes.
+    await view.press("next");
+    await view.press("\r");
+    await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
+    expect(sent[0]).toEqual({ pane: "%1", keys: ["-l", "next"] });
+    turn("3", "next", "the next answer");
+    await until(() => view.frame().includes("the next answer"));
+
+    // Ctrl+↓: the next session, the keys still in the line, with that session's draft.
+    await view.press("draft of a");
+    await view.press("\u001b[1;5B");
+    await until(() => view.frame().includes("answer of second work"));
+    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).not.toContain("draft of a");
+    // The ended one takes no prompt: the line says why and keeps the keys, typing goes nowhere.
+    await view.press("\u001b[1;5B");
+    await until(() => view.frame().includes("answer of ended work"));
+    expect(view.frame()).toContain("not running: Enter continues it in a new window");
+    expect(view.frame()).toContain("Tab chat  ⇧↑↓ turn  ^↑↓ session");
+    await view.press("zz");
+    await view.press("\u001b[1;5A");
+    await until(() => view.frame().includes("answer of second work") && view.frame().includes("Enter send"));
+    expect(view.frame()).not.toContain("zz");
+    await view.press("\u001b[1;5A");
+    await until(() => view.frame().includes("draft of a"));
+    expect(view.frame()).toContain("Enter send");
+    view.unmount();
+  });
+
   it("stops Claude with Esc once the prompt is in its transcript, before the session's state says it works", async () => {
     idleSession("s-a", "first work", 5, process.pid);
     const file = join(projectDir(cwd), "s-a.jsonl");

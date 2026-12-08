@@ -178,6 +178,11 @@ export const PEER_PROMPT_NOTE = "claude.ai delivers this as another session's me
 /** The sharper form of `PEER_PROMPT_NOTE` while the text is a `/` command: delivered as another session's message, it is plain text, not run as a command (`/clear` and the like only work typed into the session's own terminal). */
 export const PEER_SLASH_NOTE = "a / command sent this way is not run — type it in the session's own terminal";
 
+/** What moves around from a session viewer's prompt line: the turn before or after (`ChatView`'s `scrollOnly`). */
+export const SESSION_VIEWER_NAV_KEYS: readonly [string, string][] = [["⇧↑↓", "turn"]];
+/** And from the Remote Control Viewer's: the session before or after too. */
+export const RC_VIEWER_NAV_KEYS: readonly [string, string][] = [...SESSION_VIEWER_NAV_KEYS, ["^↑↓", "session"]];
+
 export interface PromptChannel {
   /** Why nothing can be sent now (it runs nowhere, steer remote is off, …); the line shows it in place of the text. */
   blocked?: string;
@@ -252,6 +257,8 @@ export function SessionComposer({
   history = [],
   unsent,
   handed,
+  navKeys = [],
+  onSent,
 }: {
   layout: Layout;
   channel: PromptChannel;
@@ -298,6 +305,13 @@ export function SessionComposer({
   unsent?: UnsentDrafts;
   /** A prompt from the prompt editor, taken as its session's draft. */
   handed?: HandedPrompt;
+  /**
+   * The keys that move around while the line has them (Shift+↑↓ the turns, Ctrl+↑↓ the sessions), named last in its key help,
+   * so a narrow line drops them first: `SESSION_VIEWER_NAV_KEYS`, `RC_VIEWER_NAV_KEYS`.
+   */
+  navKeys?: readonly [string, string][];
+  /** A prompt goes out: the chat above follows the newest turn again, where its answer comes. */
+  onSent?: () => void;
 }) {
   const [line, setLineState] = useState<LineState>(EMPTY);
   // Browsing the history: the prompt brought back (its place found by its text, as new prompts come in), and what was
@@ -329,7 +343,11 @@ export function SessionComposer({
   // Another session: its own draft, and what was asked of the one before is not "answered elsewhere".
   // Enter on a `/` command the session does not know: the text warned about, and the command it most likely meant.
   const [warned, setWarned] = useState<{ text: string; name: string; suggestion?: string }>();
+  // Another session selected while the line has the keys (Ctrl+↑↓ in the Remote Control Viewer): they stay, also where it
+  // takes no prompt (the line says why), so the next Ctrl+↑↓ goes on from here.
+  const keptFor = useRef<string>(undefined);
   if (keyNow.current !== draftKey) {
+    keptFor.current = focused ? draftKey : undefined;
     keyNow.current = draftKey;
     setLineState(draftKey === undefined ? EMPTY : (drafts.get(draftKey) ?? EMPTY));
     setBrowse(undefined);
@@ -428,10 +446,12 @@ export function SessionComposer({
   const front = terminal?.front;
   const waitsThere = !!terminal?.waits && channel.blocked !== undefined && !request && !localQuestion && !stuck;
   // Blocked while it has the keys (the session ended, Claude waits in its terminal): the chat takes them back, except
-  // where keys typed into its dialog did not arrive (again, cancel, to the front), or Enter brings its terminal forward.
+  // where keys typed into its dialog did not arrive (again, cancel, to the front), or Enter brings its terminal forward,
+  // and in a session just switched to with the keys in the line (`keptFor`).
   useEffect(() => {
-    if (focused && channel.blocked && !request && !localQuestion && !stuck && !(waitsThere && front)) onFocus(false);
-  }, [focused, channel.blocked, request, localQuestion, stuck, waitsThere, front]);
+    if (!channel.blocked) keptFor.current = undefined;
+    if (focused && channel.blocked && !request && !localQuestion && !stuck && !(waitsThere && front) && (keptFor.current === undefined || keptFor.current !== draftKey)) onFocus(false);
+  }, [focused, channel.blocked, request, localQuestion, stuck, waitsThere, front, draftKey]);
   // The mark of where the keys go (the cursor, the permission's `›`, `›` before the keys of a stuck answer or of the
   // terminal to bring forward) blinks while the line has them; a question draws its own.
   const caret = useCaret(focused && !isQuestion);
@@ -475,6 +495,7 @@ export function SessionComposer({
     const text = typed.trim();
     if (!text || sending || channel.blocked) return;
     setSending(true);
+    onSent?.();
     const key = keyNow.current;
     const images = named(text, key);
     channel.send(text, images.length > 0 ? images : undefined).then(
@@ -588,6 +609,11 @@ export function SessionComposer({
         if (key.return) front?.();
         return;
       }
+      // It takes no prompt (kept after a switch to it): only the keys back, so nothing is typed into a draft not shown.
+      if (channel.blocked && !request) {
+        if (key.tab || key.escape) onFocus(false);
+        return;
+      }
       // The command it most likely meant, in place of the one warned about; its args stay.
       if (key.tab && warning?.suggestion && !picker.open && !request) return setLine({ ...takeCommand(line.text, warning.suggestion), selected: false });
       if (key.tab && !picker.open) return onFocus(false);
@@ -605,7 +631,7 @@ export function SessionComposer({
       }
       if (request && !isQuestion) {
         if (key.escape) return onFocus(false);
-        if (key.upArrow || key.downArrow) return setChoice((c) => (c + (key.upArrow ? -1 : 1) + PERMISSIONS.length) % PERMISSIONS.length);
+        if ((key.upArrow || key.downArrow) && !key.shift && !key.ctrl && !key.meta) return setChoice((c) => (c + (key.upArrow ? -1 : 1) + PERMISSIONS.length) % PERMISSIONS.length);
         const digit = Number(input);
         const pick = key.return ? choice : Number.isInteger(digit) && digit >= 1 && digit <= PERMISSIONS.length ? digit - 1 : -1;
         if (pick < 0) return;
@@ -614,7 +640,7 @@ export function SessionComposer({
         return answer(permissionResponse(request, id === "allow"), id === "allow" ? "allowed" : "denied");
       }
       if (picker.open) {
-        if (key.upArrow || key.downArrow) return picker.move(key.upArrow ? -1 : 1);
+        if ((key.upArrow || key.downArrow) && !key.shift && !key.ctrl && !key.meta) return picker.move(key.upArrow ? -1 : 1);
         if (key.escape) return picker.close();
         if (key.tab || key.return) {
           const taken = picker.take();
@@ -670,7 +696,7 @@ export function SessionComposer({
     : [["Esc", "chat"]];
 
   // Claude waits in its terminal: Enter there brings it to the front.
-  const frontKeys = keys(focused ? [["Enter", "bring its terminal to the front"], ["Esc", "chat"]] : [idleKey("bring its terminal to the front")], true);
+  const frontKeys = keys(focused ? [["Enter", "bring its terminal to the front"], ["Esc", "chat"], ...navKeys] : [idleKey("bring its terminal to the front")], true);
 
   const images = named(line.text);
   let body;
@@ -743,7 +769,7 @@ export function SessionComposer({
                 <Text bold={i === choice}>{p.label}</Text>
               </Text>
             ))}
-            {keys(focused ? [["↑↓", "choose"], ["Enter", "answer"], ["1-3", ""], ["Esc", "chat"]] : [idleKey("answer it")])}
+            {keys(focused ? [["↑↓", "choose"], ["Enter", "answer"], ["1-3", ""], ["Esc", "chat"], ...navKeys] : [idleKey("answer it")])}
           </>
         )}
       </>
@@ -774,6 +800,7 @@ export function SessionComposer({
                     ["Esc", "cancel the question"],
                     ...(front ? [["Enter", "bring its terminal to the front"] as [string, string]] : []),
                     ["Tab", "chat"],
+                    ...navKeys,
                   ]
                 : [idleKey("try again or cancel")],
               true,
@@ -803,10 +830,14 @@ export function SessionComposer({
   } else if (channel.blocked) {
     color = "gray";
     body = (
-      <Text dimColor wrap="truncate">
-        {"› "}
-        {channel.blocked}
-      </Text>
+      <>
+        <Text dimColor wrap="truncate">
+          {"› "}
+          {channel.blocked}
+        </Text>
+        {/* Kept after a switch to it: the keys say how to go on. */}
+        {focused && keys([["Tab", "chat"], ...navKeys])}
+      </>
     );
   } else {
     color = focused ? "cyan" : "gray";
@@ -840,6 +871,7 @@ export function SessionComposer({
               ...escKeys,
               ["PgUp/Dn", "scroll"],
               ...(recallable.length > 0 ? [["↑↓", "history"] as [string, string]] : []),
+              ...navKeys,
             ])
           : keys([idleKey("write a prompt")])}
       </>

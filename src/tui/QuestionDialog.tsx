@@ -250,6 +250,8 @@ export function QuestionDialog({
     if ((key.leftArrow || key.rightArrow) && !key.ctrl && !key.meta && !(onOther && field[q!]!.text !== "")) return go(tab + (key.leftArrow ? -1 : 1));
     if (q === undefined) return key.return ? send(answers) : undefined;
     if (key.upArrow || key.downArrow) {
+      // In a prompt line's place, Shift+↑↓ and Ctrl+↑↓ move through the turns and sessions: the options take ↑↓ alone.
+      if (inline && (key.shift || key.ctrl || key.meta)) return;
       const count = rowsOf(q).length;
       return setCursor((all) => all.map((c, i) => (i === q ? (c + (key.upArrow ? -1 : 1) + count) % count : c)));
     }
