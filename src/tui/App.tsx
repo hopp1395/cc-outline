@@ -47,7 +47,7 @@ import { UpdateContext, useUpdate } from "./useUpdate.js";
 import { useSetting, useSettings } from "./useSetting.js";
 import { useSessionPath, useTranscript } from "./useTranscript.js";
 import { useRemoteTranscript } from "./useRemoteTranscript.js";
-import { PEER_PROMPT_NOTE, promptHistory, SessionComposer, type PromptChannel } from "./SessionComposer.js";
+import { PEER_PROMPT_NOTE, promptHistory, SESSION_VIEWER_NAV_KEYS, SessionComposer, type PromptChannel } from "./SessionComposer.js";
 import { describeRemoteError, remotePath } from "../remote/index.js";
 import { sendInterrupt, sendPrompt, sendResponse } from "../remote/api.js";
 import { terminalOf, useLocalPrompt } from "./useLocalPrompt.js";
@@ -285,6 +285,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
   // Esc on an empty line) back. The chat leaves it the rows it takes.
   const [composing, setComposing] = useState(false);
   const [composerRows, setComposerRows] = useState(3);
+  // Each prompt sent from the line: the chat follows the newest turn again.
+  const [sentPrompts, setSentPrompts] = useState(0);
   const typingInComposer = composer && composing && mode === "chat";
   // Where the prompt line sends: claude.ai for a remote session, the Claude Code that runs it for one of this machine.
   const localChannel = useLocalPrompt(running, typingInComposer);
@@ -669,6 +671,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             }}
             liveSession={live}
             scrollOnly={typingInComposer}
+            followNow={sentPrompts}
           />
           </MouseContext.Provider>
           </ReloadContext.Provider>
@@ -815,6 +818,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             terminal={terminal}
             commands={commandSource}
             history={history}
+            navKeys={SESSION_VIEWER_NAV_KEYS}
+            onSent={() => setSentPrompts((n) => n + 1)}
           />
           </MouseContext.Provider>
         )}

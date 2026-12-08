@@ -157,4 +157,29 @@ describe("a viewer of one session", () => {
     await until(() => app.frame().includes("Claude is working"));
     app.unmount();
   });
+
+  it("selects the turn before or after with Shift+↑↓ while the prompt line has the keys", async () => {
+    process.env.TMUX = "/tmp/tmux";
+    const ts = new Date().toISOString();
+    const answer = (n: string, text: string) => ({ type: "assistant", uuid: `a${n}`, timestamp: ts, cwd, message: { id: `m${n}`, role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } });
+    write([prompt, answer("1", "answer one"), { ...prompt, uuid: "u2", message: { role: "user", content: "go on" } }, answer("2", "went on")]);
+    mkdirSync(join(claudeDir(), "sessions"), { recursive: true });
+    writeFileSync(join(claudeDir(), "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "s1", status: "idle" }));
+    const app = renderInk(<App cwd={cwd} sessionId="s1" initialMode="chat" />, layout, {
+      wrap: (e) => <ProgressProvider layout={layout}>{e}</ProgressProvider>,
+    });
+    await until(() => app.frame().includes("went on"));
+    await app.press("\t");
+    await until(() => app.frame().includes("Enter send"));
+    expect(app.frame()).toContain("⇧↑↓ turn");
+    // One session only: nothing to switch to.
+    expect(app.frame()).not.toContain("^↑↓ session");
+    await app.press("\u001b[1;2A");
+    await until(() => app.frame().includes("answer one"));
+    expect(app.frame()).not.toContain("went on");
+    expect(app.frame()).toContain("Enter send");
+    await app.press("\u001b[1;2B");
+    await until(() => app.frame().includes("went on"));
+    app.unmount();
+  });
 });

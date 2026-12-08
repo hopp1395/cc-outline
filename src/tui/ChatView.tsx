@@ -83,12 +83,17 @@ interface Props {
   onModal?: (open: boolean) => void;
   /** A to-do list was made from a turn (T): App shows it in the Todo view. */
   onTodoMade?: (listId: string) => void;
-  /** The prompt line below has the keys (a remote viewer): the chat only scrolls, with PgUp/PgDn, as Claude Code's does. */
+  /**
+   * The prompt line below has the keys (a viewer of one session, the Remote Control Viewer): the chat only scrolls, with
+   * PgUp/PgDn, as Claude Code's does, and Shift+↑↓ select the turn before or after, as ↑↓ in the list do.
+   */
   scrollOnly?: boolean;
   /** The Remote Control Viewer's chat column has the keys: ↑↓ scroll the answer by line instead of switching turns. */
   previewKeys?: boolean;
   /** Space marks the selected turn; off in the Remote Control Viewer, where Space gives the prompt line the keys. */
   spaceMarks?: boolean;
+  /** Counts the prompts sent from the prompt line below: each one follows the newest turn again, where its answer comes. */
+  followNow?: number;
 }
 
 /** t steps through the tool levels: off → compact → full → off. */
@@ -651,7 +656,7 @@ function time(ts?: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, liveSession = false, onTyping, onModal, onTodoMade, scrollOnly = false, previewKeys = false, spaceMarks = true }: Props) {
+export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, liveSession = false, onTyping, onModal, onTodoMade, scrollOnly = false, previewKeys = false, spaceMarks = true, followNow = 0 }: Props) {
   const { turns, version } = transcript;
   const copy = useClipboard();
   const { listWidth, previewWidth, bodyHeight, headerHeight = bodyHeight, listHeight = bodyHeight } = layout;
@@ -829,6 +834,15 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
     if (follow && last >= 0) showTurn(last);
   }, [follow, last, path]);
 
+  // A prompt sent from the line below: its answer comes in the newest turn, so that is followed again.
+  const sentBefore = useRef(followNow);
+  useEffect(() => {
+    if (sentBefore.current === followNow) return;
+    sentBefore.current = followNow;
+    unrestored.current = undefined;
+    setFollow(true);
+  }, [followNow]);
+
   // Following: stick to the bottom of the latest answer while it grows.
   useEffect(() => {
     if (live && !detailOpen) setPos(scroll.max);
@@ -922,8 +936,11 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
 
   useInput(
     (input, key) => {
-      // While the prompt line has the keys, only paging reaches the chat.
-      if (scrollOnly && !key.pageUp && !key.pageDown) return;
+      // While the prompt line has the keys, only paging reaches the chat, and Shift+↑↓ select the turn before or after.
+      if (scrollOnly) {
+        if ((key.upArrow || key.downArrow) && key.shift && !key.ctrl && !key.meta) return filter.nav.select(key.upArrow ? -1 : 1);
+        if (!key.pageUp && !key.pageDown) return;
+      }
       if (filter.handleKey(input, key)) return;
       // The Remote Control Viewer's chat column: ↑↓ scroll like the wheel, leaving and rejoining the live end.
       if (previewKeys && (key.upArrow || key.downArrow) && !key.ctrl && !key.shift && !key.meta) return wheel(key.upArrow ? -1 : 1);

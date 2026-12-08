@@ -29,7 +29,7 @@ import { EntryText, List, ScreenAsideContext, shorter, truncate, type FooterItem
 import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MouseContext, MouseFilterContext, useMouse, type MouseEvent } from "./mouse.js";
 import { PromptEditor } from "./PromptEditor.js";
-import { PEER_PROMPT_NOTE, promptHistory, SessionComposer, usageSpan, type HandedPrompt, type PromptChannel, type UnsentDrafts } from "./SessionComposer.js";
+import { PEER_PROMPT_NOTE, promptHistory, RC_VIEWER_NAV_KEYS, SessionComposer, usageSpan, type HandedPrompt, type PromptChannel, type UnsentDrafts } from "./SessionComposer.js";
 import { UsageAccountMenu } from "./UsageAccountMenu.js";
 import { RenameDialog } from "./RenameDialog.js";
 import { projectName, resumeCommand, SessionMarker } from "./SessionsView.js";
@@ -235,6 +235,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const [composing, setComposing] = useState(false);
   const [composerRows, setComposerRows] = useState(3);
   const typingInComposer = composing && column === "chat" && session !== undefined;
+  // Each prompt sent from the line: the chat follows the newest turn again.
+  const [sentPrompts, setSentPrompts] = useState(0);
   const localChannel = useLocalPrompt(session && !session.remote ? entry?.running : undefined, typingInComposer);
   const remoteId = session?.remote ? session.id : bridge && remoteControl ? bridge.id : undefined;
   const remoteChannel = useMemo((): PromptChannel | undefined => {
@@ -504,6 +506,14 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     },
     { isActive: active && !typingInComposer && !dialog },
   );
+  // While the prompt line has the keys, Ctrl+↑↓ select the session before or after, as ↑↓ in the list do; the keys stay
+  // in the line, which shows that session's draft (Shift+↑↓, the turns, are the chat's).
+  useInput(
+    (_input, key) => {
+      if ((key.upArrow || key.downArrow) && key.ctrl && !key.shift && !key.meta) select(index + (key.upArrow ? -1 : 1));
+    },
+    { isActive: active && typingInComposer && !dialog },
+  );
 
   const withAccounts = foreign.length > 0;
   const barOf = (s: SessionSummary) => {
@@ -607,6 +617,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             previewKeys={column === "chat"}
             scrollOnly={typingInComposer}
             spaceMarks={false}
+            followNow={sentPrompts}
           />
           </MouseFilterContext.Provider>
           </MouseContext.Provider>
@@ -631,6 +642,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             history={history}
             unsent={unsent}
             handed={handed}
+            navKeys={RC_VIEWER_NAV_KEYS}
+            onSent={() => setSentPrompts((n) => n + 1)}
           />
         )}
       </Box>
