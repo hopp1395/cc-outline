@@ -11,7 +11,6 @@ import {
   type SetStateAction,
 } from "react";
 import stringWidth from "string-width";
-import wrapAnsi from "wrap-ansi";
 import { paneSwitchKey, useFocused } from "./focus.js";
 import { isListFold, isViewShown, LIST_WIDTH_SETTINGS, type ColumnWidth, type CompactColumns, type CompactSplit, type CompactView, type ListFold, type ListOrder, type ListWidth, type Settings } from "../settings.js";
 import { useSetting, useSettings } from "./useSetting.js";
@@ -24,6 +23,7 @@ import { avatarLead } from "../avatar.js";
 import { entryGroups, periodLabel, periodOf, ruleText, separatorsAt, type Period } from "./days.js";
 import { PINNED_LABEL, type PinnedRows } from "../pinned.js";
 import { centredBadge } from "./Preview.js";
+import { wrapRows } from "../render/wrapMap.js";
 
 /** `text` followed by spaces up to `width` columns. */
 const padColumns = (text: string, width: number) => text + " ".repeat(Math.max(0, width - stringWidth(text)));
@@ -368,7 +368,7 @@ export function previewHeader(
     wrap?: (text: string, width: number) => string[];
   },
 ): string[] {
-  const wrap = opts.wrap ?? ((t: string, w: number) => wrapAnsi(t, w, { hard: true }).split("\n"));
+  const wrap = opts.wrap ?? ((t: string, w: number) => wrapRows(t, w, { hard: true }));
   const wrapped = wrap(text, width - 2);
   return [
     ...wrapped.map((l, i) => (i === 0 ? opts.marker : "  ") + opts.style(l)),
@@ -420,8 +420,7 @@ export function wrapLines(text: string, width: number, indent = ""): string[] {
   const room = Math.max(4, width - stringWidth(indent));
   // Each part keeps its own leading spaces (a command's indentation); a row it breaks into does not.
   const rows = text.split("\n").flatMap((part) =>
-    wrapAnsi(part, room, { hard: true, trim: false })
-      .split("\n")
+    wrapRows(part, room, { hard: true, trim: false })
       .map((row, i) => (i === 0 ? row : row.replace(/^ +/, ""))),
   );
   return rows.map((row, i) => (i === 0 ? row : indent + row));

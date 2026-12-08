@@ -230,6 +230,19 @@ export function Preview({
     const c = Math.max(0, Math.min(width - 1, col));
     return { line: index, col: pinned.includes(index) || c < frozen ? c : c + hscroll };
   };
+  /**
+   * `focus` (at screen column `col`) taken past what is shown of its line, so
+   * that the copy has the line as it is, wrapped or not: at the right edge,
+   * after the anchor, to the line's end; at the left edge of lines scrolled
+   * sideways, before the anchor, from the line's start.
+   */
+  const beyondEdges = (focus: Point, col: number, anchor: Point): Point => {
+    if (pinned.includes(focus.line)) return focus;
+    const after = focus.line > anchor.line || (focus.line === anchor.line && focus.col >= anchor.col);
+    if (after && col >= width - 1) return { ...focus, col: Infinity };
+    if (!after && hscroll > 0 && col <= frozen) return { ...focus, col: Math.min(focus.col, frozen) };
+    return focus;
+  };
   /** The same for the header, which does not scroll. */
   const headerPointAt = (row: number, col: number): Point => ({
     line: Math.max(0, Math.min(headerLines - 1, row)),
@@ -297,7 +310,7 @@ export function Preview({
         // Dragging past the top or bottom scrolls on, a line per move.
         if (bodyRow < (above > 0 ? 1 : 0) && from > 0) onWheel?.(-1);
         else if (bodyRow > bodyHeight - 1 - (below > 0 ? 1 : 0) && to < lines.length) onWheel?.(1);
-        focus = pointAt(bodyRow, e.x - area.x);
+        focus = beyondEdges(pointAt(bodyRow, e.x - area.x), e.x - area.x, held.at);
       }
       if (!held.dragged && focus.line === held.at.line && focus.col === held.at.col) return;
       held.dragged = true;

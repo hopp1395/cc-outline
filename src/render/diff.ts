@@ -3,6 +3,7 @@ import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
 import type { DiffLine, ParsedDiff } from "../git/diff.js";
 import { highlight } from "./highlight.js";
+import { wrapRows } from "./wrapMap.js";
 
 /** File extension → highlight.js language. Only C# for now; extend as needed. */
 const LANGUAGES: Record<string, string> = {
@@ -98,7 +99,7 @@ export function renderDiff(diff: ParsedDiff, path: string, width: number, wrap =
  * kept whole. A background fills the row to at least `width`.
  */
 function codeRows(prefix: string, gutterWidth: number, code: string, width: number, wrap: boolean, bg = ""): string[] {
-  const parts = wrap ? wrapAnsi(code, Math.max(10, width - gutterWidth), { hard: true, trim: false }).split("\n") : [code];
+  const parts = wrap ? wrapRows(code, Math.max(10, width - gutterWidth), { hard: true, trim: false }) : [code];
   return parts.map((part, k) => {
     const row = (k === 0 ? prefix : " ".repeat(gutterWidth)) + part;
     return bg ? bg + pad(row, width) + "\u001b[49m" : row;

@@ -159,3 +159,17 @@ it("copies table cells instead of the table's lines", async () => {
   expect(out.frame).toContain("copied 1 cell");
   app.unmount();
 });
+
+it("copies an unwrapped line past the right edge to its end when the drag reaches the edge", async () => {
+  const long = "a line without wrap that runs on past the right edge of the preview";
+  const { send, app } = await mount([], [long, "next"]);
+  // From the line's start (row 3, column 21) to the preview's last column (50), and past it.
+  await send("\u001b[<0;21;3M", "\u001b[<32;50;3M", "\u001b[<0;50;3m");
+  expect(copied).toEqual([long]);
+  await send("\u001b[<0;21;3M", "\u001b[<32;58;3M", "\u001b[<0;58;3m");
+  expect(copied.at(-1)).toBe(long);
+  // Short of the edge, only what the drag covers.
+  await send("\u001b[<0;21;3M", "\u001b[<32;26;3M", "\u001b[<0;26;3m");
+  expect(copied.at(-1)).toBe("a line");
+  app.unmount();
+});
