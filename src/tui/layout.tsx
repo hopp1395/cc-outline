@@ -202,10 +202,10 @@ export function useScroll(lineCount: number, height: number): Scroll {
 }
 
 /**
- * Navigation shared by all views: ↑↓ switch item, PgUp/PgDn scroll the
- * preview by page and Ctrl+↑↓ by line, Home/End first/last item, Ctrl+Home/End
- * top/bottom of the preview. Shift+↑↓ (marks, see markKeys) is swallowed here,
- * so lists without marks do not take it for a plain ↑↓. Plain ←→ do nothing.
+ * Navigation shared by all views, one modifier per thing it moves: ↑↓ and Ctrl+↑↓ switch item, Home/End and
+ * Ctrl+Home/End (also Shift+Home/End) go to the first/last item; Alt is the preview's: Alt+↑↓ scroll it by line,
+ * Alt+Home/End to its top/bottom (Alt+←→ sideways, in the views that have it), PgUp/PgDn by page. Shift+↑↓ (marks,
+ * see markKeys) is swallowed here, so lists without marks do not take it for a plain ↑↓. ←→ do nothing.
  * Returns true when the key was handled.
  */
 export function handleNavigation(
@@ -216,16 +216,31 @@ export function handleNavigation(
   const { select, scroll, page } = nav;
   if (key.upArrow || key.downArrow) {
     const dir = key.upArrow ? -1 : 1;
-    if (key.ctrl) scroll.by(dir);
+    if (key.meta) scroll.by(dir);
     else if (!key.shift) select(dir);
   } else if (key.pageUp) scroll.by(-page);
   else if (key.pageDown) scroll.by(page);
-  else if (key.home) (key.ctrl ? scroll.set(0) : nav.first());
-  else if (key.end) (key.ctrl ? scroll.set(scroll.max) : nav.last());
+  else if (key.home) (key.meta ? scroll.set(0) : nav.first());
+  else if (key.end) (key.meta ? scroll.set(scroll.max) : nav.last());
   else if (input === "g") nav.first();
   else if (input === "G") nav.last();
   else return false;
   return true;
+}
+
+/** Alt+← or Alt+→: the preview sideways (`HSCROLL_STEP`), while wrap is off. */
+export function sidewaysKey(key: Key): -1 | 1 | undefined {
+  if (!key.meta || key.ctrl || key.shift) return undefined;
+  return key.leftArrow ? -1 : key.rightArrow ? 1 : undefined;
+}
+
+/**
+ * ↑↓ or Home/End with Shift, Ctrl or Alt, or ←→ with Alt: in a viewer's prompt line these move through the sessions
+ * (Shift), the turns (Ctrl) and the answer (Alt), so the line leaves them alone.
+ */
+export function isModifiedNav(key: Key): boolean {
+  if ((key.upArrow || key.downArrow || key.home || key.end) && (key.shift || key.ctrl || key.meta)) return true;
+  return Boolean((key.leftArrow || key.rightArrow) && key.meta);
 }
 
 /**
@@ -234,8 +249,8 @@ export function handleNavigation(
  */
 export function markKeys(input: string, key: Key): "toggle" | 1 | -1 | undefined {
   if (input === " ") return "toggle";
-  if (key.shift && !key.ctrl && key.upArrow) return -1;
-  if (key.shift && !key.ctrl && key.downArrow) return 1;
+  if (key.shift && !key.ctrl && !key.meta && key.upArrow) return -1;
+  if (key.shift && !key.ctrl && !key.meta && key.downArrow) return 1;
   return undefined;
 }
 

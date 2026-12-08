@@ -677,7 +677,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     view.unmount();
   });
 
-  it("selects the turns with Shift+↑↓ and the sessions with Ctrl+↑↓ from the line, which keeps the keys", async () => {
+  it("selects the sessions with Shift and the turns with Ctrl from the line, which keeps the keys", async () => {
     idleSession("s-a", "first work", 5, process.pid);
     idleSession("s-b", "second work", 10, process.ppid);
     // An ended session below them: it takes no prompt.
@@ -713,16 +713,16 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("went on") && view.frame().includes("ended work"));
     await view.press(" ");
     await until(() => view.frame().includes("Enter send"));
-    expect(view.frame()).toContain("⇧↑↓ turn  ^↑↓ session");
+    expect(view.frame()).toContain("⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
 
-    // Shift+↑: the turn before, the keys still in the line.
-    await view.press("\u001b[1;2A");
+    // Ctrl+↑: the turn before, the keys still in the line; Ctrl+End the newest, Ctrl+Home the first.
+    await view.press("\u001b[1;5A");
     await until(() => view.frame().includes("answer of first work"));
     expect(view.frame()).not.toContain("went on");
     expect(view.frame()).toContain("Enter send");
-    await view.press("\u001b[1;2B");
+    await view.press("\u001b[1;5F");
     await until(() => view.frame().includes("went on"));
-    await view.press("\u001b[1;2A");
+    await view.press("\u001b[1;5H");
     await until(() => view.frame().includes("answer of first work"));
 
     // A prompt sent from an older turn: the chat follows the newest again, where its answer comes.
@@ -733,24 +733,66 @@ describe("the Remote Control Viewer's prompt line", () => {
     turn("3", "next", "the next answer");
     await until(() => view.frame().includes("the next answer"));
 
-    // Ctrl+↓: the next session, the keys still in the line, with that session's draft.
+    // Shift+↓: the next session, the keys still in the line, with that session's draft.
     await view.press("draft of a");
-    await view.press("\u001b[1;5B");
+    await view.press("\u001b[1;2B");
     await until(() => view.frame().includes("answer of second work"));
     expect(view.frame()).toContain("Enter send");
     expect(view.frame()).not.toContain("draft of a");
-    // The ended one takes no prompt: the line says why and keeps the keys, typing goes nowhere.
-    await view.press("\u001b[1;5B");
+    // The ended one (Shift+End: the last) takes no prompt: the line says why and keeps the keys, typing goes nowhere.
+    await view.press("\u001b[1;2F");
     await until(() => view.frame().includes("answer of ended work"));
     expect(view.frame()).toContain("not running: Enter continues it in a new window");
-    expect(view.frame()).toContain("Tab chat  ⇧↑↓ turn  ^↑↓ session");
+    expect(view.frame()).toContain("Tab chat  ⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
     await view.press("zz");
-    await view.press("\u001b[1;5A");
+    await view.press("\u001b[1;2A");
     await until(() => view.frame().includes("answer of second work") && view.frame().includes("Enter send"));
     expect(view.frame()).not.toContain("zz");
-    await view.press("\u001b[1;5A");
+    await view.press("\u001b[1;2H");
     await until(() => view.frame().includes("draft of a"));
     expect(view.frame()).toContain("Enter send");
+    view.unmount();
+  });
+
+  it("selects the sessions with Shift and the turns with Ctrl from every column", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    idleSession("s-b", "second work", 10, process.ppid);
+    const now = new Date().toISOString();
+    appendFileSync(
+      join(projectDir(cwd), "s-a.jsonl"),
+      [
+        { type: "user", uuid: "s-a-u2", timestamp: now, cwd, message: { role: "user", content: "go on" } },
+        { type: "assistant", uuid: "s-a-a2", timestamp: now, cwd, message: { id: "s-a-m2", role: "assistant", content: [{ type: "text", text: "went on" }], stop_reason: "end_turn" } },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join("\n") + "\n",
+    );
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    await until(() => view.frame().includes("went on") && view.frame().includes("second work"));
+    // The sessions column has the keys: Ctrl+↑ the turn before, the keys staying there.
+    expect(view.frame()).toContain("^↑↓ turn");
+    await view.press("\u001b[1;5A");
+    await until(() => view.frame().includes("answer of first work"));
+    expect(view.frame()).toContain("←→ sessions");
+    // Shift+↓ there: the next session, as ↓.
+    await view.press("\u001b[1;2B");
+    await until(() => view.frame().includes("answer of second work"));
+    // The turns column: Shift+↑ the session before, the keys staying in the turns.
+    await view.press("\u001b[C");
+    await until(() => view.frame().includes("←→ turns"));
+    // Back in the first session, its turn selected before.
+    await view.press("\u001b[1;2A");
+    await until(() => view.frame().includes("answer of first work"));
+    expect(view.frame()).toContain("←→ turns");
+    // The chat column: Ctrl+↓ the turn after, Shift+↓ the next session.
+    await view.press("\u001b[C");
+    await until(() => view.frame().includes("←→ chat"));
+    await view.press("\u001b[1;5B");
+    await until(() => view.frame().includes("went on"));
+    expect(view.frame()).toContain("←→ chat");
+    await view.press("\u001b[1;2B");
+    await until(() => view.frame().includes("answer of second work"));
+    expect(view.frame()).toContain("←→ chat");
     view.unmount();
   });
 

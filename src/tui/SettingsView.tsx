@@ -401,8 +401,8 @@ function wrapRow(key: keyof Settings, group: string, what: string, off: string):
     key,
     group,
     label: "wrap",
-    description: `Whether long lines ${what} wrap at the edge of the pane; off, they are cut and \`Ctrl+←/→\` scrolls sideways.`,
-    values: ON_OFF("wrap at the edge; nothing is cut off", `cut at the edge, \`Ctrl+←/→\` scrolls; ${off}`),
+    description: `Whether long lines ${what} wrap at the edge of the pane; off, they are cut and \`Alt+←/→\` scrolls sideways.`,
+    values: ON_OFF("wrap at the edge; nothing is cut off", `cut at the edge, \`Alt+←/→\` scrolls; ${off}`),
     viewKey: `\`w\` in ${group}`,
   };
 }

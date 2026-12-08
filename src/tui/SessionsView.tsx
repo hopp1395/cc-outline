@@ -1282,10 +1282,10 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
       // The Remote Control Viewer's row above the list: ↑ from the list's top row reaches it, ↓ goes back, Enter opens the Remote Control Viewer.
       if (!trashOpen && rcViewerSelected) {
         if (key.return) return openRcViewerFor();
-        if (key.downArrow && !key.shift && !key.ctrl) return setRcViewerSelected(false);
-        if ((key.upArrow && !key.ctrl) || key.home || key.pageUp) return;
+        if (key.downArrow && !key.shift && !key.meta) return setRcViewerSelected(false);
+        if ((key.upArrow && !key.meta) || key.home || key.pageUp) return;
         setRcViewerSelected(false);
-      } else if (!trashOpen && key.upArrow && !key.shift && !key.ctrl && atListTop) return setRcViewerSelected(true);
+      } else if (!trashOpen && key.upArrow && !key.shift && !key.meta && atListTop) return setRcViewerSelected(true);
       if (input === "o" && session) return attachments.length ? setAttachmentsOpen(true) : notify(session.remote ? "a remote session's attachments are on claude.ai" : "no attachments in this session");
       if (trashOpen) {
         if (key.escape) return toggleTrash(false);

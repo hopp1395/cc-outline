@@ -30,6 +30,7 @@ import {
   markKeys,
   Star,
   wrapPath,
+  sidewaysKey,
   type Layout,
 } from "./layout.js";
 import { ruleText } from "./days.js";
@@ -342,7 +343,7 @@ const POLL_PAUSE_FACTOR = 3;
 const SLOW_EVERY = 2;
 /** The folders are searched for repositories every sixth poll (30 s). */
 const DISCOVER_EVERY = 6;
-/** Columns moved per Ctrl+←/→ when lines are not wrapped. */
+/** Columns moved per Alt+←/→ when lines are not wrapped. */
 const HSCROLL_STEP = 8;
 
 async function readRepo(repo: Repo, repos: Repo[]): Promise<RepoState> {
@@ -717,7 +718,8 @@ export function GitView({ cwd, layout, active, onFileOpen, onTyping }: Props) {
         return favorites.toggle(current!.key);
       }
       if (mark) return jumpMark(mark);
-      if (key.ctrl && (key.leftArrow || key.rightArrow)) return shift(key.leftArrow ? -HSCROLL_STEP : HSCROLL_STEP);
+      const sideways = sidewaysKey(key);
+      if (sideways) return shift(sideways * HSCROLL_STEP);
       if (input === "w") {
         setWrap((w) => !w);
         return setHscroll(0);
@@ -830,7 +832,7 @@ export function GitView({ cwd, layout, active, onFileOpen, onTyping }: Props) {
       footer={flash ?? [
         { text: "↑↓ file", priority: 4 },
         { text: "PgUp/Dn scroll", priority: 1 },
-        ...(wrap ? [] : [{ text: "^←→ side", priority: 4 }]),
+        ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
         { text: "^↵ file", on: showFile },
         { text: onLoadMore ? "↵ more" : "↵ open", priority: 1 },
         ...markFooter(currentFile !== undefined && favorites.isMarked(current?.key), markedCount),
