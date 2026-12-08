@@ -39,10 +39,17 @@ export type SessionActivity = "busy" | "waiting" | "idle";
 /** A session's Claude Code process, as it registers itself in ~/.claude/sessions/<pid>.json. */
 export interface RunningSession {
   pid: number;
-  /** Its `status`; undefined for versions that write none (before 2.1.283). */
+  /** Its `status`; undefined for versions that write none (before 2.1.283). Its `shell` counts as idle. */
   activity?: SessionActivity;
+  /**
+   * Idle, but a background shell or a monitor of it still runs (`status` `shell`): Claude comes back once it reports.
+   * Missing otherwise.
+   */
+  shell?: true;
   /** Since when it is in that status (`statusUpdatedAt`, ms). */
   since?: number;
+  /** When its Claude Code started (`startedAt`, ms): a wakeup set before it died with the one that set it. */
+  started?: number;
   /** The session's name, which Claude Code also shows as the terminal title. */
   name?: string;
   /** The folder it runs in. */
@@ -75,9 +82,23 @@ export function runningSessions(): Map<string, RunningSession> {
     try {
       const info = JSON.parse(readFileSync(join(dir, name), "utf8")) as Record<string, unknown>;
       if (typeof info.sessionId !== "string" || typeof info.pid !== "number" || !isAlive(info.pid)) continue;
-      const activity = info.status === "busy" || info.status === "waiting" || info.status === "idle" ? info.status : undefined;
+      // `shell`: idle while a background shell or monitor runs (Claude Code 2.1.334 writes it; seen live).
+      const shell = info.status === "shell";
+      const activity = info.status === "busy" || info.status === "waiting" || info.status === "idle" ? info.status : shell ? "idle" : undefined;
       const since = typeof info.statusUpdatedAt === "number" ? info.statusUpdatedAt : undefined;
-      sessions.set(info.sessionId, { pid: info.pid, activity, since, name: text(info.name), cwd: text(info.cwd), kind: text(info.kind), jobId: text(info.jobId), bridge: text(info.bridgeSessionId) });
+      const started = typeof info.startedAt === "number" ? info.startedAt : undefined;
+      sessions.set(info.sessionId, {
+        pid: info.pid,
+        activity,
+        ...(shell && { shell: true as const }),
+        since,
+        ...(started !== undefined && { started }),
+        name: text(info.name),
+        cwd: text(info.cwd),
+        kind: text(info.kind),
+        jobId: text(info.jobId),
+        bridge: text(info.bridgeSessionId),
+      });
     } catch {
       // Being rewritten or not ours: skip it.
     }

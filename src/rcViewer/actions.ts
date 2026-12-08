@@ -5,7 +5,7 @@ import type { RunningSession } from "../transcript/trash.js";
 import { viewerOptions, type ChoiceOption } from "../tui/resumeChoice.js";
 import { answerable } from "../tui/useRemoteControl.js";
 import { questionsOf } from "../tui/QuestionDialog.js";
-import type { RcViewerState } from "./state.js";
+import { resting, type RcViewerState } from "./state.js";
 
 /**
  * What Enter in the Remote Control Viewer can do with the selected session:
@@ -107,14 +107,14 @@ export function rcViewerOptions(s: RcViewerSituation): { options: ChoiceOption<R
       disabled: s.promptBlocked,
     });
     if (working) options.push({ id: "interrupt", label: "Interrupt Claude", detail: through ? `stops what Claude does, ${through}` : "Esc, typed into its Claude Code", disabled: s.promptBlocked });
-    if (s.canSteer && s.state === "idle")
+    if (s.canSteer && resting(s.state))
       options.push({
         id: "steer",
         label: "Make it steerable (Remote Control)",
         detail: "types /remote-control into its Claude Code; the first time, it asks once there",
         disabled: s.promptBlocked,
       });
-    preferred = s.state === "idle" ? ["prompt", "switch"] : answers || answersHere ? ["answer", "switch"] : ["switch", "prompt"];
+    preferred = resting(s.state) ? ["prompt", "switch"] : answers || answersHere ? ["answer", "switch"] : ["switch", "prompt"];
   }
   options.push(...viewerOptions(s.viewers, s.terminal));
   options.push(renameOption(s.rename));

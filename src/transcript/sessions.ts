@@ -53,6 +53,11 @@ export interface SessionSummary {
   bridgeIds?: string[];
   /** A Remote Control session read from claude.ai, not from a transcript on this machine (`path` is only a stand-in). */
   remote?: RemoteInfo;
+  /**
+   * The wakeup Claude set last with ScheduleWakeup (/loop without an interval) and that has not fired yet: when it is
+   * due (`at`) and when it was set (`set`), epoch ms. It lives only as long as the Claude Code that set it.
+   */
+  wakeup?: { at: number; set: number };
 }
 
 /** What claude.ai tells about a remote session, besides what a transcript would hold. */
@@ -125,6 +130,10 @@ interface RawEntry {
   isSidechain?: boolean;
   entrypoint?: string;
   sessionKind?: string;
+  subtype?: string;
+  /** Of a `scheduled_task_fire`: `loop` for a ScheduleWakeup's wakeup, missing for a cron's. */
+  taskKind?: string;
+  cronKind?: string;
 }
 
 /**
@@ -147,6 +156,9 @@ export class SessionReader {
   private results: AttachmentItem[] = [];
   /** What names a call's images until its result comes: the file a Read read, a browser action, an MCP tool. */
   private callLabels = new Map<string, string>();
+  /** The ScheduleWakeup calls whose result has not come yet, by id: whether they stop the loop (`stop`). */
+  private wakeCalls = new Map<string, boolean>();
+  private wakeup?: { at: number; set: number };
   private summary?: SessionSummary;
 
   constructor(readonly path: string) {
@@ -173,6 +185,8 @@ export class SessionReader {
     this.files = [];
     this.results = [];
     this.callLabels.clear();
+    this.wakeCalls.clear();
+    this.wakeup = undefined;
   }
 
   private consume(line: string): void {
@@ -196,6 +210,8 @@ export class SessionReader {
         this.start ??= entry.timestamp;
         this.end = entry.timestamp;
       }
+      // Only lines that may set, stop or fire a wakeup are looked at.
+      if (line.includes('"ScheduleWakeup"') || line.includes('"scheduled_task_fire"') || (this.wakeCalls.size > 0 && line.includes('"tool_result"'))) this.takeWakeup(entry);
     }
     try {
       this.parser.push(line + "\n");
@@ -205,6 +221,33 @@ export class SessionReader {
     this.takeBlocks();
     // Most lines hold no image: only those that might are looked at.
     if (!entry.isSidechain && line.includes('"tool_result"') && (line.includes('"image"') || line.includes('"document"'))) this.takeResultFiles(entry);
+  }
+
+  /**
+   * Follows the /loop wakeup: a ScheduleWakeup call's result sets it (`scheduledFor`) or, with `stop`, ends the loop;
+   * its `scheduled_task_fire` (`taskKind` `loop`) means it came. A cron's fire has no `taskKind` and changes nothing.
+   */
+  private takeWakeup(entry: RawEntry): void {
+    if (entry.type === "system") {
+      if (entry.subtype === "scheduled_task_fire" && (entry.taskKind === "loop" || entry.cronKind === "loop")) this.wakeup = undefined;
+      return;
+    }
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content as { type?: string; id?: string; name?: string; input?: { stop?: unknown }; tool_use_id?: string; is_error?: boolean }[]) {
+      if (block?.type === "tool_use" && block.name === "ScheduleWakeup" && block.id) this.wakeCalls.set(block.id, block.input?.stop === true);
+      if (block?.type !== "tool_result" || !block.tool_use_id || !this.wakeCalls.has(block.tool_use_id)) continue;
+      const stop = this.wakeCalls.get(block.tool_use_id);
+      this.wakeCalls.delete(block.tool_use_id);
+      // A call that failed leaves the wakeup set before as it was.
+      if (block.is_error) continue;
+      const at = (entry.toolUseResult as { scheduledFor?: unknown } | undefined)?.scheduledFor;
+      if (stop) this.wakeup = undefined;
+      else if (typeof at === "number" && Number.isFinite(at)) {
+        const set = entry.timestamp ? Date.parse(entry.timestamp) : NaN;
+        this.wakeup = { at, set: Number.isNaN(set) ? at : set };
+      }
+    }
   }
 
   /** Notes the images and PDFs of the tool results in `entry` (their data stays in the transcript). */
@@ -295,6 +338,7 @@ export class SessionReader {
       continuedIn: this.parser.continuedIn,
       ...(this.background && { background: this.background }),
       ...(this.bridgeIds.length > 0 && { bridgeIds: [...this.bridgeIds] }),
+      ...(this.wakeup && { wakeup: { ...this.wakeup } }),
     };
   }
 
