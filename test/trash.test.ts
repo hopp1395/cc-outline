@@ -143,6 +143,13 @@ describe("trash", () => {
     expect(runningSessions().get("s7")).toEqual({ pid: process.pid, activity: "idle", name: "review", kind: "bg", jobId: "feec72a8" });
   });
 
+  it("reads an idle session with a background shell running as idle with its shell, and when its Claude Code started", () => {
+    mkdirSync(join(claudeDir(), "sessions"), { recursive: true });
+    const info = { pid: process.pid, sessionId: "s8", status: "shell", startedAt: 1_700_000_000_000 };
+    writeFileSync(join(claudeDir(), "sessions", `${process.pid}.json`), JSON.stringify(info));
+    expect(runningSessions().get("s8")).toEqual({ pid: process.pid, activity: "idle", shell: true, started: 1_700_000_000_000 });
+  });
+
   it("ignores registrations of processes that are gone", () => {
     registerRunning("s3", 2 ** 22 + 12345);
     expect(runningSessionIds()).toEqual(new Set());

@@ -106,6 +106,37 @@ describe("SessionReader", () => {
     const renamed = new SessionReader("x.jsonl").push(prompt("u1", "09:00", "Fix the login") + line({ type: "ai-title", aiTitle: "Login fix" }) + line({ type: "custom-title", customTitle: "Auth" }));
     expect(sessionTitle(renamed)).toBe("Auth");
   });
+
+  it("follows the /loop wakeup: set by ScheduleWakeup's result, gone once it fired or the loop stopped", () => {
+    // As Claude Code 2.1.334 writes them.
+    const wakeResult = (id: string, time: string, scheduledFor?: number) =>
+      line({
+        type: "user",
+        uuid: `r-${id}`,
+        timestamp: `2026-09-26T${time}:00.000Z`,
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Next wakeup scheduled for 09:23:00 (in 1200s)" }] },
+        toolUseResult: scheduledFor === undefined ? {} : { scheduledFor, clampedDelaySeconds: 1200, wasClamped: false },
+      });
+    const fire = (taskKind?: string) =>
+      line({ type: "system", subtype: "scheduled_task_fire", content: "Claude resuming /loop wakeup (Sep 26 9:23am)", taskId: "80ab8b87", cron: "23 9 * * *", ...(taskKind && { taskKind, cronKind: taskKind }) });
+    const T = Date.parse("2026-09-26T09:23:00.000Z");
+    const reader = new SessionReader("x.jsonl");
+    reader.push(prompt("u1", "09:00", "/loop watch the build"));
+    let s = reader.push(tool("w1", "09:03", "ScheduleWakeup", { delaySeconds: 1200, prompt: "watch the build", reason: "build runs" }) + wakeResult("w1", "09:03", T));
+    expect(s.wakeup).toEqual({ at: T, set: Date.parse("2026-09-26T09:03:00.000Z") });
+    // A cron's fire leaves it; the wakeup's own takes it away.
+    expect(reader.push(fire()).wakeup).toEqual({ at: T, set: Date.parse("2026-09-26T09:03:00.000Z") });
+    expect(reader.push(fire("loop")).wakeup).toBeUndefined();
+    // Set again, then the loop stops.
+    s = reader.push(tool("w2", "09:24", "ScheduleWakeup", { delaySeconds: 600, prompt: "watch the build" }) + wakeResult("w2", "09:24", T + 600_000));
+    expect(s.wakeup?.at).toBe(T + 600_000);
+    s = reader.push(tool("w3", "09:25", "ScheduleWakeup", { stop: true }) + wakeResult("w3", "09:25"));
+    expect(s.wakeup).toBeUndefined();
+    // A call that failed changes nothing.
+    reader.push(tool("w4", "09:26", "ScheduleWakeup", { delaySeconds: 60 }) + wakeResult("w4", "09:26", T + 3600_000));
+    s = reader.push(tool("w5", "09:27", "ScheduleWakeup", { delaySeconds: 60 }) + result("w5", true));
+    expect(s.wakeup?.at).toBe(T + 3600_000);
+  });
 });
 
 describe("SessionIndex", () => {

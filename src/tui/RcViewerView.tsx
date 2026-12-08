@@ -6,7 +6,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import stringWidth from "string-width";
 import { barColorOfAccount, type Account } from "../account.js";
 import { otherAccounts } from "../accountContinue.js";
-import { formatAge, RC_VIEWER_GROUPS, rcViewerEntries, nextWaiting, runningStandIn, updateFresh, type FreshIdle, type RcViewerEntry, type RcViewerState, type SeenStates } from "../rcViewer/state.js";
+import { formatAge, pendingText, RC_VIEWER_GROUPS, rcViewerEntries, nextWaiting, resting, runningStandIn, updateFresh, type FreshIdle, type RcViewerEntry, type RcViewerState, type SeenStates } from "../rcViewer/state.js";
 import { rcViewerOptions, type RcViewerAction } from "../rcViewer/actions.js";
 import { accountOfSession, shownAccount, usageBadge } from "../rcViewer/usageAccount.js";
 import { attachCommand, detectTerminal, focusSessionViewer, openSessionViewer, resumeInNewWindow, viewerCommand, type ViewerTarget } from "../open.js";
@@ -95,19 +95,19 @@ export function matchesRequest(s: SessionSummary, request: RcViewerSelect): bool
 
 /**
  * The marker of a session in the Remote Control Viewer's list: ⚠ waits (blinking on and off), ● works (blinking bright and dim) or is
- * idle (blinking on and off while it just finished, `fresh`), ∅ ended; ◈ for a remote one.
+ * idle, ◔ pending (both blinking on and off while it just finished, `fresh`), ∅ ended; ◈ for a remote one.
  */
 function RcViewerMarker({ entry, fresh }: { entry: RcViewerEntry; fresh: boolean }) {
   const { state, session } = entry;
   if (state === "waiting") return <SessionMarker symbol="⚠" activity="waiting" />;
   if (state === "ended") return <Text dimColor>∅</Text>;
-  const symbol = session.remote ? "◈" : "●";
-  return <SessionMarker symbol={symbol} activity={state === "busy" ? "busy" : "idle"} color={session.remote ? "cyan" : "green"} flash={state === "idle" && fresh} />;
+  const symbol = state === "pending" ? "◔" : session.remote ? "◈" : "●";
+  return <SessionMarker symbol={symbol} activity={state === "busy" ? "busy" : "idle"} color={session.remote ? "cyan" : "green"} flash={resting(state) && fresh} />;
 }
 
 /**
  * The Remote Control Viewer (`cco rc-viewer`): the sessions that run or ran today (setting rcViewerRange), of every project and account and claude.ai
- * (setting remote API), grouped by what they need (waiting, working, idle, ended); beside them the selected session's
+ * (setting remote API), grouped by what they need (waiting, working, pending, idle, ended); beside them the selected session's
  * turns and the chat of the selected turn, live. `←` and `→` move the keys between the three columns.
  */
 export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent }: Props) {
@@ -526,8 +526,9 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
         }}
         lead={withAccounts ? (e) => <Text color={barOf(e.session)}>▌</Text> : undefined}
         render={(e, isSelected) => {
-          // The age right-aligned in three columns at the row's end, so the ages stand one below the other.
-          const age = formatAge(now - e.since).padStart(3);
+          // The age right-aligned in three columns at the row's end, so the ages stand one below the other; a pending
+          // session shows there what it waits for: its wakeup's time, or "sh" for a background shell.
+          const age = (e.state === "pending" ? pendingText(e, now) : formatAge(now - e.since)).padStart(3);
           // The folder first, cyan as in Sessions (struck through once it is gone), cut to 12 columns.
           const project = truncate(e.session.remote ? "claude.ai" : projectName(e.session), 12);
           const gone = goneFolders.has(e.key);
@@ -575,7 +576,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   // u (or a click on the usage) chooses whose windows show; the help line says so while one is chosen by hand.
   const usageItem: FooterItem = { text: "u usage", on: usageAccount.pinned, priority: 1 };
   // n has somewhere to go: a session waits, or one just finished.
-  const attention = waiting > 0 || entries.some((e) => e.state === "idle" && isFresh(e));
+  const attention = waiting > 0 || entries.some((e) => resting(e.state) && isFresh(e));
   const sessionsFooter: FooterItem[] = [
     columnItem,
     { text: "↑↓ session", priority: 4 },

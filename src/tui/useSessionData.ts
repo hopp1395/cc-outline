@@ -149,7 +149,7 @@ const sameRunning = (a: Map<string, RunningSession>, b: Map<string, RunningSessi
   a.size === b.size &&
   [...a].every(([id, r]) => {
     const o = b.get(id);
-    return o !== undefined && o.pid === r.pid && o.activity === r.activity && o.since === r.since && o.name === r.name && o.bridge === r.bridge;
+    return o !== undefined && o.pid === r.pid && o.activity === r.activity && o.shell === r.shell && o.since === r.since && o.name === r.name && o.bridge === r.bridge;
   });
 
 /**

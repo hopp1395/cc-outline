@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { renderInk, tick, until } from "./helpers/ink.js";
 import { stripVTControlCharacters } from "node:util";
 import { TIMING } from "../src/timing.js";
-import { formatAge, rcViewerEntries, rcViewerState, nextWaiting, runningStandIn, updateFresh, type FreshIdle, type RcViewerEntry, type SeenStates } from "../src/rcViewer/state.js";
+import { formatAge, pendingText, rcViewerEntries, rcViewerState, nextWaiting, runningStandIn, updateFresh, type FreshIdle, type RcViewerEntry, type SeenStates } from "../src/rcViewer/state.js";
 import { claimRcViewer, runningRcViewer, rcViewerFile, rcViewerStartFile } from "../src/rcViewer/registry.js";
 import { forgetOpens } from "../src/openGuard.js";
 import { MouseContext } from "../src/tui/mouse.js";
@@ -133,6 +133,36 @@ describe("Remote Control Viewer state", () => {
     expect(nextWaiting(entries, 0)).toBe(1);
     expect(nextWaiting(entries, 1)).toBe(0);
     expect(nextWaiting(entries.slice(2), 0)).toBeUndefined();
+  });
+
+  it("puts an idle session waiting for a background shell or a wakeup in Pending, after the working ones", () => {
+    const shell: RunningSession = { pid: 1, activity: "idle", shell: true };
+    const started = NOW - 60 * 60_000;
+    const wakeup = (inMinutes: number, setMinutesAgo = 5) => ({ wakeup: { at: NOW + inMinutes * 60_000, set: NOW - setMinutesAgo * 60_000 } });
+    expect(rcViewerState(summary("a", 1), shell)).toBe("pending");
+    expect(rcViewerState(summary("a", 1, wakeup(10)), { ...run("idle"), started })).toBe("pending");
+    // Waiting for the user and working come first; a wakeup set by a Claude Code that ended died with it.
+    expect(rcViewerState(summary("a", 1, wakeup(10)), { ...run("waiting"), shell: true })).toBe("waiting");
+    expect(rcViewerState(summary("a", 1, wakeup(10)), run("busy"))).toBe("busy");
+    expect(rcViewerState(summary("a", 1, wakeup(10, 90)), { ...run("idle"), started })).toBe("idle");
+    expect(rcViewerState(summary("a", 1, wakeup(10)))).toBe("ended");
+
+    const sessions = [summary("idle", 1), summary("sh-old", 30), summary("sh-new", 3), summary("wake-late", 2, wakeup(30)), summary("wake-soon", 20, wakeup(5)), summary("busy", 9)];
+    const running = new Map<string, RunningSession>([
+      ["idle", run("idle")],
+      ["sh-old", shell],
+      ["sh-new", shell],
+      ["wake-late", { ...run("idle"), started }],
+      ["wake-soon", { ...shell, started }],
+      ["busy", run("busy")],
+    ]);
+    const entries = rcViewerEntries(sessions, running, (s) => s.id, new Map(), NOW, DAY_START);
+    // The wakeup due first on top, then those waiting for a shell, newest first.
+    expect(entries.map((e) => `${e.state}:${e.key}`)).toEqual(["busy:busy", "pending:wake-soon", "pending:wake-late", "pending:sh-new", "pending:sh-old", "idle:idle"]);
+    const time = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, "0")}:${String(new Date(ms).getMinutes()).padStart(2, "0")}`;
+    expect(entries.slice(1, 4).map((e) => pendingText(e, NOW))).toEqual([time(NOW + 5 * 60_000), time(NOW + 30 * 60_000), "sh"]);
+    // Due and not fired yet.
+    expect(pendingText(entries[1]!, NOW + 6 * 60_000)).toBe(`! ${time(NOW + 5 * 60_000)}`);
   });
 });
 
@@ -302,6 +332,34 @@ describe("the Remote Control Viewer's three columns", () => {
     await view.press("n");
     await until(() => view.frame().includes("Shall I go on?"));
     expect(view.frame()).toContain("←→ sessions");
+    view.unmount();
+    rmSync(join(claudeDir(), "sessions"), { recursive: true, force: true });
+  });
+
+  it("lists sessions waiting for a background shell or a wakeup under Pending, with ◔ and what they wait for in the age's place", async () => {
+    session("s-shell", "watching the build", 10, "I'll watch it.");
+    const wake = session("s-wake", "looping", 5, "Back in a while.");
+    const at = Date.now() + 20 * 60_000;
+    const set = new Date(Date.now() - 4 * 60_000).toISOString();
+    appendFileSync(
+      wake,
+      [
+        { type: "assistant", uuid: "w-a", timestamp: set, cwd, message: { id: "w-m", role: "assistant", content: [{ type: "tool_use", id: "w1", name: "ScheduleWakeup", input: { delaySeconds: 1200, prompt: "go on" } }] } },
+        { type: "user", uuid: "w-r", timestamp: set, cwd, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "w1", content: "Next wakeup scheduled" }] }, toolUseResult: { scheduledFor: at } },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join("\n") + "\n",
+    );
+    running("s-shell", "shell");
+    mkdirSync(join(claudeDir(), "sessions"), { recursive: true });
+    writeFileSync(join(claudeDir(), "sessions", `${process.ppid}.json`), JSON.stringify({ pid: process.ppid, sessionId: "s-wake", status: "idle", cwd, startedAt: Date.now() - 3600_000 }));
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    await until(() => view.frame().includes("── Pending") && view.frame().includes("looping") && view.frame().includes("watching the build"));
+    const rows = view.frame().split("\n");
+    const pendingRow = rows.findIndex((l) => l.includes("── Pending"));
+    const time = `${String(new Date(at).getHours()).padStart(2, "0")}:${String(new Date(at).getMinutes()).padStart(2, "0")}`;
+    expect(rows[pendingRow + 1]).toMatch(new RegExp(`◔ cco-rc-view… looping +${time}│`));
+    expect(rows[pendingRow + 2]).toMatch(/◔ cco-rc-view… watching the build +sh│/);
     view.unmount();
     rmSync(join(claudeDir(), "sessions"), { recursive: true, force: true });
   });
@@ -868,6 +926,14 @@ describe("sessions that just finished", () => {
     expect(updateFresh(empty, states([["a", "busy"]]), [entry("a", "idle")], NOW, "a", false, times).get("a")?.short).toBe(false);
     // Working again, or gone from the list: no longer fresh.
     expect(updateFresh(fresh, states([["a", "idle"], ["b", "idle"]]), [entry("a", "busy")], NOW, undefined, true, times).size).toBe(0);
+  });
+
+  it("blink as well when they finished with a background shell or a wakeup left (pending), and stay fresh as that ends", () => {
+    const empty: FreshIdle = new Map();
+    const fresh = updateFresh(empty, states([["a", "busy"]]), [entry("a", "pending")], NOW, undefined, true, times);
+    expect([...fresh.keys()]).toEqual(["a"]);
+    expect(updateFresh(fresh, states([["a", "pending"]]), [entry("a", "idle")], NOW, undefined, true, times)).toBe(fresh);
+    expect(nextWaiting([entry("b", "busy"), entry("a", "pending")], 0, (e) => e.key === "a")).toBe(1);
   });
 
   it("are where n goes after the waiting ones, the one finished first first", () => {
