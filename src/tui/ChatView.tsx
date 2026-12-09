@@ -49,6 +49,7 @@ import {
   makeScroll,
   truncate,
   sidewaysKey,
+  altKey,
   type Layout,
 } from "./layout.js";
 import { bodyHeightBelow, headerRows, Preview } from "./Preview.js";
@@ -104,6 +105,11 @@ interface Props {
 
 /** t steps through the tool levels: off → compact → full → off. */
 const nextToolLevel = (level: ToolLevel): ToolLevel => TOOL_LEVELS[(TOOL_LEVELS.indexOf(level) + 1) % TOOL_LEVELS.length];
+/**
+ * The chat's keys that Alt also gives from where the keys are not the chat's (a viewer's prompt line, the Remote Control
+ * Viewer's sessions column): agents, wrap, follow, order, attachments, tools, thinking, copy.
+ */
+export const CHAT_ALT_KEYS: readonly string[] = ["a", "A", "w", "f", "s", "o", "t", "h", "c"];
 const toolsFooter = (level: ToolLevel) => (level === "off" ? "t tools" : `t tools: ${level}`);
 
 const red = (s: string) => `\u001b[31m${s}\u001b[39m`;
@@ -943,12 +949,14 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
   useInput(
     (input, key) => {
       // The keys are elsewhere (the prompt line below, the Remote Control Viewer's sessions column): Ctrl with ↑↓ Home End
-      // still selects the turns and Alt still moves the answer; from the prompt line PgUp/PgDn page it too.
+      // still selects the turns and Alt still moves the answer; from the prompt line PgUp/PgDn page it too. Alt with one
+      // of the chat's letters does what the letter does (Alt+t the tools), Ctrl+F opens its filter.
       if (scrollOnly || !active) {
         const nav = key.upArrow || key.downArrow || key.home || key.end;
         const turnKey = nav && key.ctrl && !key.meta && !key.shift;
         const answerKey = (nav || key.leftArrow || key.rightArrow) && key.meta && !key.ctrl && !key.shift;
-        if (!turnKey && !answerKey && !(scrollOnly && (key.pageUp || key.pageDown))) return;
+        const letter = CHAT_ALT_KEYS.includes(altKey(input, key) ?? "") || (key.ctrl && input === "f");
+        if (!turnKey && !answerKey && !letter && !(scrollOnly && (key.pageUp || key.pageDown))) return;
       }
       // Without marks (the Remote Control Viewer), Shift with ↑↓ Home End is the sessions', not the chat's.
       if (!marks && key.shift && (key.upArrow || key.downArrow || key.home || key.end)) return;

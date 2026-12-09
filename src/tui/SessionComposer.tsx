@@ -13,7 +13,7 @@ import { CommandList, pickerFirst, pickerRows, useCommandPicker, useSlashCommand
 import { useMouse } from "./mouse.js";
 import { moveRow, pastable, promptRows } from "./PromptDialog.js";
 import { annotationsOf, QuestionDialog, questionsOf, type Answer, type Question } from "./QuestionDialog.js";
-import { isModifiedNav, truncate, type Layout } from "./layout.js";
+import { isModifiedNav, isViewKey, truncate, type Layout } from "./layout.js";
 import { useCaret } from "./blink.js";
 import { useClipboard } from "./useClipboard.js";
 import { WAITS_IN_TERMINAL } from "./useLocalPrompt.js";
@@ -178,8 +178,11 @@ export const PEER_PROMPT_NOTE = "claude.ai delivers this as another session's me
 /** The sharper form of `PEER_PROMPT_NOTE` while the text is a `/` command: delivered as another session's message, it is plain text, not run as a command (`/clear` and the like only work typed into the session's own terminal). */
 export const PEER_SLASH_NOTE = "a / command sent this way is not run — type it in the session's own terminal";
 
-/** What moves around from a session viewer's prompt line: the turns (Ctrl) and the answer (Alt), `ChatView`'s `scrollOnly`. */
-export const SESSION_VIEWER_NAV_KEYS: readonly [string, string][] = [["^↑↓", "turn"], ["Alt↑↓", "scroll"]];
+/**
+ * What moves around from a session viewer's prompt line: the turns (Ctrl) and the answer (Alt), `ChatView`'s
+ * `scrollOnly`; Alt with a view's letter does what the letter does there (`CHAT_ALT_KEYS`, the Remote Control Viewer's n u e).
+ */
+export const SESSION_VIEWER_NAV_KEYS: readonly [string, string][] = [["^↑↓", "turn"], ["Alt↑↓", "scroll"], ["Alt+key", "view keys"]];
 /** And from the Remote Control Viewer's: the sessions (Shift) first. */
 export const RC_VIEWER_NAV_KEYS: readonly [string, string][] = [["⇧↑↓", "session"], ...SESSION_VIEWER_NAV_KEYS];
 
@@ -599,6 +602,8 @@ export function SessionComposer({
       if (armed && !key.escape) setArmed(undefined);
       // Shift, Ctrl and Alt with ↑↓ Home End (Alt with ←→ too) move through the sessions, turns and the answer: not the line's.
       if (isModifiedNav(key)) return;
+      // Alt with a letter or digit and Ctrl+F are the views' (the chat's tools, the sessions' next one …); an unused one types nothing.
+      if (isViewKey(input, key)) return;
       if (stuck) {
         if (key.tab) return onFocus(false);
         if (key.escape) return typeIn("cancel");

@@ -244,6 +244,18 @@ export function isModifiedNav(key: Key): boolean {
 }
 
 /**
+ * Alt with a letter or digit: the key itself (`t`, `A`, `1`), for the view it belongs to, from a viewer's prompt line
+ * and every column, the keys staying where they are. Ink reports Alt only with letters and digits (`ESC <` arrives as
+ * a plain `<`), so other keys have no Alt variant.
+ */
+export function altKey(input: string, key: Key): string | undefined {
+  return key.meta && !key.ctrl && /^[a-zA-Z0-9]$/.test(input) ? input : undefined;
+}
+
+/** A key a viewer's prompt line leaves to the views: Alt with a letter or digit (`altKey`), Ctrl+F (the chat's filter). */
+export const isViewKey = (input: string, key: Key): boolean => altKey(input, key) !== undefined || (key.ctrl === true && input === "f");
+
+/**
  * Marks (favourites) work the same in every list: Space marks or unmarks the
  * selected entry, Shift+↑/↓ jump to the previous / next marked one.
  */
@@ -741,7 +753,8 @@ export function Screen({ layout, mode, status, list, preview, footer: viewFooter
   const asideFull = aside !== undefined && asideWidth >= layout.columns;
   // Where the view's list starts: after the column, its border and padding.
   const offset = asideWidth > 0 && !asideFull ? asideWidth + 2 : 0;
-  const footer = aside?.footer ?? (aside?.lead && typeof viewFooter !== "string" ? [...aside.lead, ...viewFooter] : viewFooter);
+  // The view's notice (a string) shows also while the column has the keys: what Alt+c or Alt+o did from there.
+  const footer = typeof viewFooter === "string" ? viewFooter : (aside?.footer ?? (aside?.lead ? [...aside.lead, ...viewFooter] : viewFooter));
   const viewFocused = useFocused();
   const focused = aside?.focused ?? viewFocused;
   const background = barBackground(useContext(SessionColorContext), focused);

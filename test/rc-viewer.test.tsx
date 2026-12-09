@@ -796,6 +796,56 @@ describe("the Remote Control Viewer's prompt line", () => {
     view.unmount();
   });
 
+  it("gives the columns' keys with Alt from the line and every column, the keys staying where they are", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    idleSession("s-b", "second work", 10, process.ppid);
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    await until(() => view.frame().includes("answer of first work") && view.frame().includes("second work"));
+    const tools = readSettings().showTools;
+
+    // The sessions column: Alt+t steps the chat's tools, Alt+o lists its attachments (none).
+    await view.press("\u001bt");
+    await expect.poll(() => readSettings().showTools).not.toBe(tools);
+    await view.press("\u001bt");
+    await view.press("\u001bt");
+    await expect.poll(() => readSettings().showTools).toBe(tools);
+    // The chat's notice shows in the help line though the sessions column has the keys, which stay there.
+    await view.press("\u001bo");
+    await until(() => view.frame().includes("no attachments in this turn"));
+    await view.press("\u001b[B");
+    await until(() => view.frame().includes("answer of second work"));
+    await view.press("\u001b[A");
+    await until(() => view.frame().includes("answer of first work"));
+
+    // The prompt line: the key help says so; Alt+o and Alt+n act, an unused Alt key types nothing, the keys stay.
+    await view.press(" ");
+    await until(() => view.frame().includes("Enter send"));
+    expect(view.frame()).toContain("Alt+key view keys");
+    await view.press("ab");
+    await view.press("\u001bn");
+    await until(() => view.frame().includes("no session waits for you"));
+    await view.press("\u001bx");
+    await view.press("\u001b1");
+    await view.press("c");
+    await until(() => view.frame().includes("abc"));
+    expect(view.frame()).toContain("Enter send");
+    await view.press("\u001bt");
+    await expect.poll(() => readSettings().showTools).not.toBe(tools);
+
+    // Ctrl+F: the chat's filter takes the keys while open (nothing goes into the line), then the line has them again.
+    await view.press("\u0006");
+    await until(() => view.frame().includes("Filter"));
+    await view.press("zq");
+    await view.press("\u001b");
+    await until(() => !view.frame().includes("Filter"));
+    await view.press("d");
+    await until(() => view.frame().includes("abcd"));
+    expect(view.frame()).not.toContain("zq");
+    expect(view.frame()).toContain("Enter send");
+    updateSettings({ showTools: tools });
+    view.unmount();
+  });
+
   it("stops Claude with Esc once the prompt is in its transcript, before the session's state says it works", async () => {
     idleSession("s-a", "first work", 5, process.pid);
     const file = join(projectDir(cwd), "s-a.jsonl");
