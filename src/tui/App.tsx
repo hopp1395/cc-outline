@@ -810,7 +810,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             title={sessionTitle}
             working={working || (remoteId ? remote.session?.workerStatus === "running" : running?.activity === "busy")}
             pending={remotePending}
-            focused={typingInComposer && !blocked}
+            // The chat's filter or attachments opened from the line (Ctrl+F, Alt+o) take the keys while open.
+            focused={typingInComposer && !blocked && !typing && !modal}
             onFocus={setComposing}
             notify={(text) => setNotice({ text })}
             onHeight={setComposerRows}

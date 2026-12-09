@@ -25,7 +25,7 @@ import { ChatView } from "./ChatView.js";
 import { ChoiceDialog, type Choice } from "./ChoiceDialog.js";
 import { dayOf } from "./days.js";
 import { FocusContext, useFocused } from "./focus.js";
-import { EntryText, isModifiedNav, List, ScreenAsideContext, shorter, truncate, type FooterItem, type Layout } from "./layout.js";
+import { altKey, EntryText, isModifiedNav, List, ScreenAsideContext, shorter, truncate, type FooterItem, type Layout } from "./layout.js";
 import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MouseContext, MouseFilterContext, useMouse, type MouseEvent } from "./mouse.js";
 import { PromptEditor } from "./PromptEditor.js";
@@ -473,19 +473,26 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   }, active && !dialog);
 
   useInput(
-    (input, key) => {
-      // Space gives the prompt line the keys from every column; in the chat column Tab and i do too, as in a session viewer.
-      if (input === " " && !key.ctrl && !key.meta) return void (canCompose && compose());
-      if (column === "chat" && canCompose && (key.tab || input === "i")) return setComposing(true);
-      // ← and → move between the columns; the sessions column folded away is skipped.
-      if ((key.leftArrow || key.rightArrow) && !key.ctrl && !key.meta && !key.shift) {
-        const shown = COLUMNS.filter((c) => (c !== "sessions" || aside > 0) && (c !== "turns" || layout.fold !== "hidden") && (c === "sessions" || aside < layout.columns));
-        const at = Math.max(0, shown.indexOf(column));
-        return setColumn(shown[Math.max(0, Math.min(shown.length - 1, at + (key.leftArrow ? -1 : 1)))]!);
+    (typed, key) => {
+      // Alt with a letter does what the letter does, from every column and the prompt line, the keys staying where they
+      // are: Alt+n, Alt+u, Alt+e here (the chat takes its own, Alt+t …). Others are left alone (the line types nothing).
+      const alt = altKey(typed, key);
+      if (typingInComposer && alt === undefined) return;
+      const input = alt ?? typed;
+      if (alt === undefined) {
+        // Space gives the prompt line the keys from every column; in the chat column Tab and i do too, as in a session viewer.
+        if (input === " " && !key.ctrl && !key.meta) return void (canCompose && compose());
+        if (column === "chat" && canCompose && (key.tab || input === "i")) return setComposing(true);
+        // ← and → move between the columns; the sessions column folded away is skipped.
+        if ((key.leftArrow || key.rightArrow) && !key.ctrl && !key.meta && !key.shift) {
+          const shown = COLUMNS.filter((c) => (c !== "sessions" || aside > 0) && (c !== "turns" || layout.fold !== "hidden") && (c === "sessions" || aside < layout.columns));
+          const at = Math.max(0, shown.indexOf(column));
+          return setColumn(shown[Math.max(0, Math.min(shown.length - 1, at + (key.leftArrow ? -1 : 1)))]!);
+        }
       }
-      // u: whose usage windows the prompt line's border shows (not while the chat's filter or a dialog of it takes the keys).
-      if (input === "u" && !key.ctrl && !key.meta && !chatTyping && !chatModal) return openUsageMenu();
-      if (input === "e" && !key.ctrl && !key.meta && !chatTyping && !chatModal) return openEditor();
+      // u: whose usage windows the prompt line's border shows.
+      if (input === "u" && !key.ctrl) return openUsageMenu();
+      if (input === "e" && !key.ctrl) return openEditor();
       if (input === "<" || input === ">") return changeWidth((w, s) => stepFold(w, s, input === "<" ? -1 : 1));
       if (input === "|") return changeWidth((w, s) => toggleFold(w, s, before.current[column === "sessions" ? "sessions" : "turns"]));
       // n: the next session that waits for the user, the one waiting longest first.
@@ -493,9 +500,10 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
         const next = nextWaiting(entries, index, isFresh);
         if (next === undefined) return notify("no session waits for you");
         select(next);
-        return setColumn("sessions");
+        // From the prompt line the keys stay there, which shows that session's draft.
+        return typingInComposer ? undefined : setColumn("sessions");
       }
-      if (column !== "sessions") return;
+      if (column !== "sessions" || alt !== undefined) return;
       // Ctrl and Alt with ↑↓ Home End are the turns' and the answer's (the chat takes them from here too), Shift the
       // sessions' (below, from every column).
       if (isModifiedNav(key)) return;
@@ -507,7 +515,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       if (key.pageDown) return select(index + (layout.bodyHeight - 2));
       if (key.return && entry) return start(entry);
     },
-    { isActive: active && !typingInComposer && !dialog },
+    // Not while the chat's filter or a dialog of it (also one opened from here, Alt+o) takes the keys.
+    { isActive: active && !dialog && !chatTyping && !chatModal },
   );
   // Shift with ↑↓ Home End selects the sessions from every column and the prompt line, as ↑↓ Home End in the list do;
   // the keys stay where they are (in the line, which shows that session's draft). Ctrl (the turns) and Alt (the answer)
@@ -621,7 +630,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             path={path}
             transcript={transcript}
             layout={layout}
-            active={active && column !== "sessions" && !dialog}
+            // A dialog of the chat opened from the sessions column (Alt+o) takes the keys there.
+            active={active && !dialog && (column !== "sessions" || chatModal)}
             liveSession={live}
             onTyping={setChatTyping}
             onModal={setChatModal}
@@ -641,7 +651,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             title={`${session.remote ? "◈ " : ""}${sessionTitle(session)}`}
             working={claudeWorks}
             pending={pending}
-            focused={typingInComposer && active}
+            // A dialog opened from the line (Alt+o, Ctrl+F, Alt+e, Alt+u) takes the keys while open; then they are the line's again.
+            focused={typingInComposer && active && !dialog && !chatTyping && !chatModal}
             onFocus={setComposing}
             notify={notify}
             onHeight={setComposerRows}

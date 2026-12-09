@@ -1,6 +1,6 @@
 import type { Key } from "ink";
 import { describe, expect, it } from "vitest";
-import { handleNavigation, isModifiedNav, markKeys, orderedNav, sidewaysKey } from "../src/tui/layout.js";
+import { altKey, handleNavigation, isModifiedNav, isViewKey, markKeys, orderedNav, sidewaysKey } from "../src/tui/layout.js";
 
 const key = (k: Partial<Key>): Key => k as Key;
 
@@ -86,5 +86,23 @@ describe("markKeys", () => {
     expect(markKeys("", key({ shift: true, downArrow: true }))).toBe(1);
     expect(markKeys("", key({ shift: true, leftArrow: true }))).toBeUndefined();
     expect(markKeys("", key({ upArrow: true }))).toBeUndefined();
+  });
+});
+
+describe("Alt with a view's key", () => {
+  it("is the letter or digit, for the view it belongs to", () => {
+    expect(altKey("t", key({ meta: true }))).toBe("t");
+    expect(altKey("A", key({ meta: true, shift: true }))).toBe("A");
+    expect(altKey("1", key({ meta: true }))).toBe("1");
+    expect(altKey("t", key({}))).toBeUndefined();
+    expect(altKey("f", key({ meta: true, ctrl: true }))).toBeUndefined();
+    expect(altKey("", key({ meta: true, escape: true }))).toBeUndefined();
+  });
+
+  it("is left to the views by a prompt line, with Ctrl+F", () => {
+    expect(isViewKey("t", key({ meta: true }))).toBe(true);
+    expect(isViewKey("f", key({ ctrl: true }))).toBe(true);
+    expect(isViewKey("t", key({}))).toBe(false);
+    expect(isViewKey("j", key({ ctrl: true }))).toBe(false);
   });
 });

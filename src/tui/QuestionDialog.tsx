@@ -6,7 +6,7 @@ import { editLine, insertable, type LineState } from "../filter.js";
 import { usesPreviews } from "../switchSession.js";
 import { useCaret } from "./blink.js";
 import { LineField } from "./FilterDialog.js";
-import { bold, Dialog, dim, isModifiedNav, wrapLines, type Layout } from "./layout.js";
+import { bold, Dialog, dim, isModifiedNav, isViewKey, wrapLines, type Layout } from "./layout.js";
 
 const MAX_WIDTH = 72;
 
@@ -248,6 +248,8 @@ export function QuestionDialog({
     // In a prompt line's place, Shift, Ctrl and Alt with ↑↓ Home End (Alt with ←→) move through the sessions, turns and
     // the answer: the options and a typed answer take the keys alone.
     if (inline && isModifiedNav(key)) return;
+    // Alt with a letter or digit and Ctrl+F are the views' there too.
+    if (inline && isViewKey(input, key)) return;
     const onOther = row !== undefined && "other" in row;
     // ←→ move the cursor of a typed answer; elsewhere they switch the tab.
     if ((key.leftArrow || key.rightArrow) && !key.ctrl && !key.meta && !(onOther && field[q!]!.text !== "")) return go(tab + (key.leftArrow ? -1 : 1));

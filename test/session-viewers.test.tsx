@@ -6,7 +6,7 @@ import { focusSessionViewer, RC_VIEWER_WINDOW, openRcViewer, openSessionViewer, 
 import { proc } from "../src/proc.js";
 import { rcViewerStartFile } from "../src/rcViewer/registry.js";
 import { removeStaleSessionViewers, runningSessionViewers, sessionViewersDir, viewersOf, type SessionViewerInfo } from "../src/sessionViewers.js";
-import { setSessionViewer } from "../src/settings.js";
+import { readSettings, setSessionViewer, updateSettings } from "../src/settings.js";
 import { claudeDir, projectDir, writeJson } from "../src/transcript/locate.js";
 import { App } from "../src/tui/App.js";
 import type { Layout } from "../src/tui/layout.js";
@@ -186,6 +186,41 @@ describe("a viewer of one session", () => {
     await until(() => !app.frame().includes("Enter send"));
     await app.press("\u001b[1;5A");
     await until(() => app.frame().includes("answer one"));
+    app.unmount();
+  });
+
+  it("gives the chat's keys with Alt and its filter with Ctrl+F from the prompt line, which gets the keys back", async () => {
+    process.env.TMUX = "/tmp/tmux";
+    const ts = new Date().toISOString();
+    write([prompt, { type: "assistant", uuid: "a1", timestamp: ts, cwd, message: { id: "m1", role: "assistant", content: [{ type: "text", text: "answer one" }], stop_reason: "end_turn" } }]);
+    mkdirSync(join(claudeDir(), "sessions"), { recursive: true });
+    writeFileSync(join(claudeDir(), "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "s1", status: "idle" }));
+    const app = renderInk(<App cwd={cwd} sessionId="s1" initialMode="chat" />, layout, {
+      wrap: (e) => <ProgressProvider layout={layout}>{e}</ProgressProvider>,
+    });
+    await until(() => app.frame().includes("answer one"));
+    const tools = readSettings().showTools;
+    await app.press("\t");
+    await until(() => app.frame().includes("Enter send"));
+    await app.press("ab");
+    // Alt+t: the chat's tools; Alt+x and Alt+1 type nothing.
+    await app.press("\u001bt");
+    await expect.poll(() => readSettings().showTools).not.toBe(tools);
+    await app.press("\u001bx");
+    await app.press("\u001b1");
+    await app.press("c");
+    await until(() => app.frame().includes("abc"));
+    // Ctrl+F: the filter has the keys while open, then the line again.
+    await app.press("\u0006");
+    await until(() => app.frame().includes("Filter"));
+    await app.press("zq");
+    await app.press("\u001b");
+    await until(() => !app.frame().includes("Filter"));
+    await app.press("d");
+    await until(() => app.frame().includes("abcd"));
+    expect(app.frame()).not.toContain("zq");
+    expect(app.frame()).toContain("Enter send");
+    updateSettings({ showTools: tools });
     app.unmount();
   });
 });
