@@ -146,6 +146,7 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["n", "next waiting / just finished"],
   ["↵", "sessions: what to do with it"],
   ["␣ click", "write a prompt (Tab back, Esc Esc clear)"],
+  ["Alt+l", "lock the prompt line: the keys stay there 🔒"],
   ["⇧ ^ Alt ↑↓", "everywhere: session / turn / answer"],
   ["Alt+key ^F", "everywhere: a column's key (Alt+t tools)"],
   ["e", "prompt editor, with images (into the prompt line)"],
@@ -173,6 +174,7 @@ const VIEWER_KEYS = new Set(["Tab → ⇧Tab ←", "p", "r"]);
 const VIEWER_VIEW_KEYS: [string, string] = ["1 6 ← →", "chat / settings"];
 /** From its prompt line, Alt with a chat key does what the key does (`CHAT_ALT_KEYS`), Ctrl+F filters. */
 const VIEWER_ALT_KEY: [string, string] = ["Alt+key ^F", "from the prompt line: the chat's key"];
+const VIEWER_LOCK_KEY: [string, string] = ["Alt+l", "lock the prompt line: the keys stay there 🔒"];
 
 const VIEW_TITLES: Record<Mode, string> = { chat: "Chat", git: "Changes", plan: "Plan", sessions: "Sessions", settings: "Settings", monitor: "Monitor", accounts: "Accounts", todo: "Todo" };
 
@@ -231,7 +233,7 @@ export function InfoDialog({ layout, mode, cwd, path, gitRoot, oneSession = fals
       : oneSession || rcViewer
         ? [
             ...KEYS[mode].filter(([k]) => !VIEWER_KEYS.has(k)).map((k) => (k[0] === "1 – 6" ? (rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS) : k)),
-            ...(oneSession && mode === "chat" ? [VIEWER_ALT_KEY] : []),
+            ...(oneSession && mode === "chat" ? [VIEWER_ALT_KEY, VIEWER_LOCK_KEY] : []),
           ]
         : KEYS[mode]
   ).filter(([k]) => editor || k !== "e");

@@ -28,6 +28,7 @@ import { FocusContext, useFocused } from "./focus.js";
 import { altKey, EntryText, isModifiedNav, List, ScreenAsideContext, shorter, truncate, type FooterItem, type Layout } from "./layout.js";
 import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MouseContext, MouseFilterContext, useMouse, type MouseEvent } from "./mouse.js";
+import { doubleClicks } from "./openKey.js";
 import { PromptEditor } from "./PromptEditor.js";
 import { PEER_PROMPT_NOTE, promptHistory, RC_VIEWER_NAV_KEYS, SessionComposer, usageSpan, type HandedPrompt, type PromptChannel, type UnsentDrafts } from "./SessionComposer.js";
 import { UsageAccountMenu } from "./UsageAccountMenu.js";
@@ -119,6 +120,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const [remoteControl] = useSetting("remoteControl");
   const [accountAvatar] = useSetting("accountAvatar");
   const [mouse] = useSetting("mouse");
+  // The prompt line keeps the keys (Alt+L, l outside the line): clicks and keys still work the lists and the chat.
+  const [promptLock, setPromptLock] = useSetting("promptLock");
   // Whether the app gives this view the mouse; while the prompt editor is open it does not, and the chat beside it takes the wheel all the same.
   const inheritedMouse = useContext(MouseContext);
   const copy = useClipboard();
@@ -166,6 +169,12 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const index = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, entries.length - 1));
   lastIndex.current = index;
   const entry = entries[index];
+  // Locked while a session is selected; with none listed there is no prompt line, and the lock rests.
+  const locked = promptLock && entry !== undefined;
+  /** The keys to column `c`, unless the prompt line is locked: they stay there. */
+  const toColumn = (c: RcViewerColumn) => {
+    if (!locked) setColumn(c);
+  };
   // A session asked for (Sessions, /cco:rc-viewer) is selected once the list has it, the keys in the sessions column.
   const answered = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -174,7 +183,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     if (!asked) return;
     answered.current = request.at;
     setSelectedKey(asked.key);
-    setColumn("sessions");
+    toColumn("sessions");
   }, [request, entries]);
   const select = (i: number) => {
     const next = entries[Math.max(0, Math.min(entries.length - 1, i))];
@@ -289,6 +298,16 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     setColumn("chat");
     setComposing(true);
   };
+  // Locked (also at the start, or once a session is listed): the keys go to the prompt line at once.
+  useEffect(() => {
+    if (locked) compose();
+  }, [locked]);
+  const togglePromptLock = () => {
+    setPromptLock(!promptLock);
+    notify(promptLock ? "prompt line unlocked" : "prompt line locked: the keys stay in it");
+  };
+  // A double click on a session opens what Enter offers for it, also while the prompt line keeps the keys.
+  const [isDoubleClick] = useState(() => doubleClicks());
   // Where the selected session's `/` commands come from, for the prompt line's and the editor's list.
   // A session of this machine connected to claude.ai (⇄) gets its prompts typed into its terminal, so its own list
   // counts there: claude.ai's leaves out what the app allows in a terminal only (`/exit`, `terminal_slash_commands`).
@@ -468,6 +487,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       if (canCompose) compose();
       return;
     }
+    // Locked, the lists and the chat act on the click (select, scroll, copy) and the keys stay in the prompt line.
+    if (locked) return;
     setComposing(false);
     setColumn(e.x < aside ? "sessions" : e.x < chatLeft ? "turns" : "chat");
   }, active && !dialog);
@@ -479,6 +500,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       const alt = altKey(typed, key);
       if (typingInComposer && alt === undefined) return;
       const input = alt ?? typed;
+      // Alt+L (l outside the prompt line): lock the prompt line, or unlock it.
+      if (input === "l" && !key.ctrl) return togglePromptLock();
       if (alt === undefined) {
         // Space gives the prompt line the keys from every column; in the chat column Tab and i do too, as in a session viewer.
         if (input === " " && !key.ctrl && !key.meta) return void (canCompose && compose());
@@ -548,7 +571,11 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
         group={(e) => (e.state === "ended" && range !== "today" ? `${RC_VIEWER_GROUPS.ended} · ${RC_VIEWER_RANGE_NAMES[range]}` : RC_VIEWER_GROUPS[e.state])}
         onPick={(i) => {
           select(i);
-          setColumn("sessions");
+          toColumn("sessions");
+        }}
+        onClick={(i) => {
+          const picked = entries[i];
+          if (picked && isDoubleClick(i)) start(picked);
         }}
         lead={withAccounts ? (e) => <Text color={barOf(e.session)}>▌</Text> : undefined}
         render={(e, isSelected) => {
@@ -601,6 +628,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const columnItem: FooterItem = { text: `←→ ${column}`, on: true, priority: 4 };
   // u (or a click on the usage) chooses whose windows show; the help line says so while one is chosen by hand.
   const usageItem: FooterItem = { text: "u usage", on: usageAccount.pinned, priority: 1 };
+  // Alt+L (l outside the line) locks the prompt line; the help line says so while it is locked.
+  const lockItem: FooterItem = { text: "Alt+l lock", on: promptLock, priority: 2 };
   // n has somewhere to go: a session waits, or one just finished.
   const attention = waiting > 0 || entries.some((e) => resting(e.state) && isFresh(e));
   const sessionsFooter: FooterItem[] = [
@@ -610,6 +639,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     ...(attention ? [{ text: "n next", priority: 4 }] : []),
     { text: "< > | width", priority: 1 },
     ...(badge ? [usageItem] : []),
+    lockItem,
     { text: "1/2 view", priority: 1 },
     { text: "^↑↓ turn", priority: 1 },
     { text: "Alt↑↓ scroll", priority: 1 },
@@ -619,7 +649,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
 
   return (
     <ScreenAsideContext.Provider
-      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead: [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...(badge ? [usageItem] : []), ...navItems] }}
+      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead: [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...(badge ? [usageItem] : []), lockItem, ...navItems] }}
     >
       <Box flexDirection="column">
         <FocusContext.Provider value={focused && column !== "sessions" && !typingInComposer}>
@@ -667,6 +697,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
             handed={handed}
             navKeys={RC_VIEWER_NAV_KEYS}
             onSent={() => setSentPrompts((n) => n + 1)}
+            locked={locked}
           />
         )}
       </Box>
