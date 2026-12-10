@@ -31,7 +31,7 @@ import { MouseContext, parseMouse, useMouseReporting } from "./mouse.js";
 import { PlacementDialog } from "./PlacementDialog.js";
 import { ProgressHostProvider, REOPEN_BY_HAND, useProgressHost } from "./ProgressDialog.js";
 import { WhatsNewDialog } from "./WhatsNewDialog.js";
-import { AccountAvatarContext, AccountBadgeContext, DevContext, ScreenNoticeContext, SessionColorContext, tabAt, OneSessionContext, shorter, useLayouts, type Mode } from "./layout.js";
+import { AccountAvatarContext, AccountBadgeContext, altKey, DevContext, ScreenAsideContext, ScreenNoticeContext, SessionColorContext, tabAt, OneSessionContext, shorter, useLayouts, type Mode } from "./layout.js";
 import { PlanView } from "./PlanView.js";
 import { TodoView } from "./TodoView.js";
 import { COPIED_MS, CopySelectionContext } from "./Preview.js";
@@ -167,6 +167,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
   // The one progress dialog of all runs the user starts (update, doctor, export, import, attaching, restart).
   const progress = useProgressHost(layout);
   const [mouse] = useSetting("mouse");
+  // A viewer of one session: its prompt line keeps the keys (Alt+L, l in the chat).
+  const [promptLock, setPromptLock] = useSetting("promptLock");
   useMouseReporting(mouse);
   // Mouse events go to the shown view only, and to none while a dialog is open.
   const mouseFor = (m: Mode) => mouse && mode === m && !blocked && !modal;
@@ -288,6 +290,11 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
   // Each prompt sent from the line: the chat follows the newest turn again.
   const [sentPrompts, setSentPrompts] = useState(0);
   const typingInComposer = composer && composing && mode === "chat";
+  // Locked, the prompt line has the keys from the start and keeps them; the chat still scrolls and selects.
+  const locked = composer && promptLock;
+  useEffect(() => {
+    if (locked) setComposing(true);
+  }, [locked]);
   // Where the prompt line sends: claude.ai for a remote session, the Claude Code that runs it for one of this machine.
   const localChannel = useLocalPrompt(running, typingInComposer);
   const remoteChannel = useMemo((): PromptChannel | undefined => {
@@ -594,7 +601,13 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
 
   useInput((input, key) => {
     if (editor) return;
-    if (modal || typing || quitAsked || restartAsked || devOpen || placementOpen || whatsNewOpen || progress.host.open || typingInComposer) return;
+    const busy = modal || typing || quitAsked || restartAsked || devOpen || placementOpen || whatsNewOpen || progress.host.open;
+    // Alt+L (l in the chat): lock the prompt line, or unlock it.
+    if (!busy && !infoOpen && composer && mode === "chat" && (altKey(input, key) === "l" || (!typingInComposer && input === "l" && !key.ctrl && !key.meta))) {
+      setPromptLock(!promptLock);
+      return setNotice({ text: promptLock ? "prompt line unlocked" : "prompt line locked: the keys stay in it" });
+    }
+    if (busy || typingInComposer) return;
     // The info dialog is modal: it takes all keys until it is closed.
     if (infoOpen) {
       if (input === "i" || key.escape) setInfoOpen(false);
@@ -656,6 +669,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
         <Box display={mode === "chat" ? "flex" : "none"}>
           <ReloadContext.Provider value={reloadOf("chat")}>
           <MouseContext.Provider value={mouseFor("chat")}>
+          {/* A viewer of one session: Alt+L, ahead of the chat's keys in the help line, highlighted while the prompt line is locked. */}
+          <ScreenAsideContext.Provider value={composer ? { node: null, width: 0, lead: [{ text: "Alt+l lock", on: promptLock, priority: 2 }] } : undefined}>
           <ChatView
             cwd={cwd}
             path={path}
@@ -673,6 +688,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             scrollOnly={typingInComposer}
             followNow={sentPrompts}
           />
+          </ScreenAsideContext.Provider>
           </MouseContext.Provider>
           </ReloadContext.Provider>
         </Box>
@@ -821,6 +837,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             history={history}
             navKeys={SESSION_VIEWER_NAV_KEYS}
             onSent={() => setSentPrompts((n) => n + 1)}
+            locked={locked}
           />
           </MouseContext.Provider>
         )}

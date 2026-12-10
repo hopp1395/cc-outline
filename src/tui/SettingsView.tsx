@@ -154,10 +154,10 @@ export const RC_VIEWER_RESET_ACTIONS: ResetAction[] = [
 /** The settings this process lists: the Remote Control Viewer's or a viewer of one session's own (`oneSession`), else the project's viewer's. */
 function listedRows(oneSession: boolean): Row[] {
   if (!oneSession) return SETTING_ROWS;
-  if (!isRcViewer()) return SETTING_ROWS.filter((r) => isSessionViewerKey(r.key));
-  const own = SETTING_ROWS.filter((r) => isRcViewerKey(r.key));
+  const own = SETTING_ROWS.filter((r) => (isRcViewer() ? isRcViewerKey(r.key) : isSessionViewerKey(r.key)));
   const settings = own.findIndex((r) => r.group === "Settings");
-  return [...own.slice(0, settings), ...RC_VIEWER_ROWS, ...own.slice(settings)];
+  const at = settings < 0 ? own.length : settings;
+  return [...own.slice(0, at), ...(isRcViewer() ? RC_VIEWER_ROWS : []), ...PROMPT_LINE_ROWS, ...own.slice(at)];
 }
 
 /** What a setting's texts can depend on: today for dates, the project for paths, the terminal for its keys and names. */
@@ -812,6 +812,22 @@ export const RC_VIEWER_ROWS: Row[] = [
           ? (c) => `the last 24 hours, rolling: at ${clock(c.now)} back to ${clock(c.now)} yesterday`
           : (c) => `today and the ${Number.parseInt(v, 10) - 1} days before, since ${rcViewerFirstDay(v, c.now)} 00:00`,
     ]),
+  },
+];
+
+/**
+ * The settings of the viewers with a prompt line (the Remote Control Viewer, a viewer of one session), which only their
+ * Settings views list, before the Settings group; each keeps its own value.
+ */
+export const PROMPT_LINE_ROWS: Row[] = [
+  {
+    key: "promptLock",
+    group: "Prompt line",
+    label: "lock",
+    description:
+      "Whether the prompt line below the chat keeps the keys. Locked, you can write prompts while you work the lists and the chat with the mouse and the keys the line leaves alone (`Shift+↑↓` sessions, `Ctrl+↑↓` turns, `Alt+↑↓` the answer, `Alt` with a view's letter): a click selects a session or a turn, scrolls or copies, but the keys stay in the line, and `Tab` or `Esc` no longer leave it. A double click on a session opens what `Enter` offers for it. Unlocked, a click or `Tab` gives the keys to the lists and the chat, where `q`, `1` and `2` work. 🔒 at the left of the line's frame shows it is locked.",
+    values: ON_OFF("locked: the line keeps the keys; 🔒 on its frame", "a click, `Tab` or `Esc` gives the keys to the lists and the chat"),
+    viewKey: "`Alt+L` everywhere, `l` outside the prompt line",
   },
 ];
 

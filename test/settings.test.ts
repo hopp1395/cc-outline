@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, isViewShown, nextShownView, rangeStart, readSettings, settingsFile, shownView, subscribeSettings, updateSettings } from "../src/settings.js";
-import { codeMarks, isLastView, RC_VIEWER_RESET_ACTIONS, RC_VIEWER_ROWS, nextValue, plainMarks, RESET_ACTIONS, SETTING_ROWS, settingLines, textOf } from "../src/tui/SettingsView.js";
+import { codeMarks, isLastView, RC_VIEWER_RESET_ACTIONS, RC_VIEWER_ROWS, PROMPT_LINE_ROWS, nextValue, plainMarks, RESET_ACTIONS, SETTING_ROWS, settingLines, textOf } from "../src/tui/SettingsView.js";
 
 let saved: string | undefined;
 
@@ -147,8 +147,8 @@ describe("settings", () => {
 });
 
 describe("settings view", () => {
-  // The Remote Control Viewer's own rows are listed only in its Settings view.
-  const ALL_ROWS = [...SETTING_ROWS, ...RC_VIEWER_ROWS];
+  // The Remote Control Viewer's own rows are listed only in its Settings view, the prompt line's only in the viewers that have one.
+  const ALL_ROWS = [...SETTING_ROWS, ...RC_VIEWER_ROWS, ...PROMPT_LINE_ROWS];
 
   it("offers every setting once, with its default among the values", () => {
     expect(ALL_ROWS.map((r) => r.key).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());

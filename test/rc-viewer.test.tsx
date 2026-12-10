@@ -677,6 +677,51 @@ describe("the Remote Control Viewer's prompt line", () => {
     view.unmount();
   });
 
+  it("keeps the keys in a locked prompt line: clicks select, a double click asks, Tab stays, Alt+L unlocks", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    idleSession("s-b", "second work", 10, process.ppid);
+    updateSettings({ promptLock: true });
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    // Locked from the start: the line has the keys, its frame shows the lock, the help line says how to unlock.
+    await until(() => view.frame().includes("answer of first work") && view.frame().includes("Enter send"));
+    expect(view.frame()).toContain("─ 🔒 ─");
+    expect(view.frame()).toContain("Alt+l lock");
+    // Tab and Esc on the empty line do not leave it, and its key help offers no way out.
+    await view.press("\u001b");
+    await view.press("\t");
+    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).not.toContain("Esc chat");
+    // A click on the other session selects it; the keys stay in the line, which sends to it.
+    const row = view.frame().split("\n").findIndex((l) => l.includes("second work"));
+    await view.click(20, row + 1);
+    await until(() => view.frame().includes("answer of second work"));
+    expect(view.frame()).toContain("Enter send");
+    await view.press("hello b");
+    await view.press("\r");
+    await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
+    expect(sent).toEqual([
+      { pane: "%2", keys: ["-l", "hello b"] },
+      { pane: "%2", keys: ["Enter"] },
+    ]);
+    // A double click opens what Enter offers; closed, the keys are the line's again.
+    await view.click(20, row + 1);
+    await view.click(20, row + 1);
+    await until(() => view.frame().includes("What to do with this session?"));
+    await view.press("\u001b");
+    await until(() => !view.frame().includes("What to do with this session?") && view.frame().includes("Enter send"));
+    // Alt+L unlocks: the lock goes, and Tab gives the keys to the chat again.
+    await view.press("\u001bl");
+    await until(() => !view.frame().includes("🔒"));
+    expect(readSettings().promptLock).toBe(false);
+    await view.press("\t");
+    await until(() => view.frame().includes("Space or a click"));
+    // l outside the line locks it again, and the keys go back to it.
+    await view.press("l");
+    await until(() => view.frame().includes("🔒") && view.frame().includes("Enter send"));
+    view.unmount();
+    updateSettings({ promptLock: false });
+  });
+
   it("selects the sessions with Shift and the turns with Ctrl from the line, which keeps the keys", async () => {
     idleSession("s-a", "first work", 5, process.pid);
     idleSession("s-b", "second work", 10, process.ppid);

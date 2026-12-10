@@ -1,5 +1,6 @@
 import { Box, measureElement, Text, useInput, usePaste, type DOMElement } from "ink";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import stringWidth from "string-width";
 import { isTypedPrompt, type Turn } from "../transcript/parse.js";
 import { editLine, type LineState } from "../filter.js";
 import { localRequestLines, type LocalRequest } from "../localRequest.js";
@@ -67,13 +68,17 @@ export function usageSpan(usage: RemoteUsage | undefined, width: number, now = D
   return { start: width - 3 - shown.width, end: width - 3 };
 }
 
+/** What the prompt line's frame shows while it keeps the keys (setting promptLock). */
+export const LOCK = "🔒";
+
 /**
  * The composer's frame: a line above and below, open to the sides so the text has the pane's width. The line below
  * carries `usage` at its right end, like Claude Code's status line: the context of a remote session's last answer and
  * the account's windows, `─── Ctx 62k · 5h 23% ↻ 2h14m · 7d 97% ↻ 3d4h ──`, shortened to fit (`fitUsage`), with the
  * account's badge before the windows where it has one. It reads the clock each minute, so the times left count down.
+ * `locked`: the line above starts with a lock, `─ 🔒 ───`.
  */
-function Frame({ width, color, usage, children }: { width: number; color: string; usage?: RemoteUsage; children: ReactNode }) {
+function Frame({ width, color, usage, locked = false, children }: { width: number; color: string; usage?: RemoteUsage; locked?: boolean; children: ReactNode }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!usage) return;
@@ -84,7 +89,8 @@ function Frame({ width, color, usage, children }: { width: number; color: string
   const line = (n: number) => <Text color={color}>{"─".repeat(Math.max(0, n))}</Text>;
   return (
     <Box flexDirection="column" width={width} flexShrink={0}>
-      <Text wrap="truncate">{line(width)}</Text>
+      {/* Locked (setting promptLock): a lock at the left of the line above. */}
+      <Text wrap="truncate">{locked ? <>{line(1)}{` ${LOCK} `}{line(width - 3 - stringWidth(LOCK))}</> : line(width)}</Text>
       {children}
       {shown && (shown.parts.length > 0 || shown.badge) ? (
         <Text wrap="truncate">
@@ -262,6 +268,7 @@ export function SessionComposer({
   handed,
   navKeys = [],
   onSent,
+  locked = false,
 }: {
   layout: Layout;
   channel: PromptChannel;
@@ -315,7 +322,16 @@ export function SessionComposer({
   navKeys?: readonly [string, string][];
   /** A prompt goes out: the chat above follows the newest turn again, where its answer comes. */
   onSent?: () => void;
+  /**
+   * The line keeps the keys (setting promptLock): Tab, Esc on an empty line and a channel that takes no prompt do not
+   * hand them on, the key help names no way out, and the frame shows a lock.
+   */
+  locked?: boolean;
 }) {
+  // Gives the keys back to the chat, unless the line is locked.
+  const leave = () => {
+    if (!locked) onFocus(false);
+  };
   const [line, setLineState] = useState<LineState>(EMPTY);
   // Browsing the history: the prompt brought back (its place found by its text, as new prompts come in), and what was
   // written before, for ↓ past the newest.
@@ -453,8 +469,8 @@ export function SessionComposer({
   // and in a session just switched to with the keys in the line (`keptFor`).
   useEffect(() => {
     if (!channel.blocked) keptFor.current = undefined;
-    if (focused && channel.blocked && !request && !localQuestion && !stuck && !(waitsThere && front) && (keptFor.current === undefined || keptFor.current !== draftKey)) onFocus(false);
-  }, [focused, channel.blocked, request, localQuestion, stuck, waitsThere, front, draftKey]);
+    if (focused && channel.blocked && !request && !localQuestion && !stuck && !(waitsThere && front) && (keptFor.current === undefined || keptFor.current !== draftKey)) leave();
+  }, [focused, channel.blocked, request, localQuestion, stuck, waitsThere, front, draftKey, locked]);
   // The mark of where the keys go (the cursor, the permission's `›`, `›` before the keys of a stuck answer or of the
   // terminal to bring forward) blinks while the line has them; a question draws its own.
   const caret = useCaret(focused && !isQuestion);
@@ -582,7 +598,7 @@ export function SessionComposer({
       stoppedAt.current = Date.now();
       return void report("interrupt sent")(channel.interrupt());
     }
-    if (!line.text.trim()) return onFocus(false);
+    if (!line.text.trim()) return leave();
     if (twice || (armed && Date.now() - armed.at < TIMING.escTwice)) {
       setArmed(undefined);
       return clearDraft();
@@ -605,25 +621,25 @@ export function SessionComposer({
       // Alt with a letter or digit and Ctrl+F are the views' (the chat's tools, the sessions' next one …); an unused one types nothing.
       if (isViewKey(input, key)) return;
       if (stuck) {
-        if (key.tab) return onFocus(false);
+        if (key.tab) return leave();
         if (key.escape) return typeIn("cancel");
         if (input === "r" && stuck.kind === "answer") return typeIn("answer", stuck.picks);
         if (key.return) front?.();
         return;
       }
       if (waitsThere) {
-        if (key.tab || key.escape) return onFocus(false);
+        if (key.tab || key.escape) return leave();
         if (key.return) front?.();
         return;
       }
       // It takes no prompt (kept after a switch to it): only the keys back, so nothing is typed into a draft not shown.
       if (channel.blocked && !request) {
-        if (key.tab || key.escape) onFocus(false);
+        if (key.tab || key.escape) leave();
         return;
       }
       // The command it most likely meant, in place of the one warned about; its args stay.
       if (key.tab && warning?.suggestion && !picker.open && !request) return setLine({ ...takeCommand(line.text, warning.suggestion), selected: false });
-      if (key.tab && !picker.open) return onFocus(false);
+      if (key.tab && !picker.open) return leave();
       if (key.pageUp || key.pageDown) return;
       if (reason) {
         if (key.escape) return setReason(undefined);
@@ -637,7 +653,7 @@ export function SessionComposer({
         return;
       }
       if (request && !isQuestion) {
-        if (key.escape) return onFocus(false);
+        if (key.escape) return leave();
         if ((key.upArrow || key.downArrow) && !key.shift && !key.ctrl && !key.meta) return setChoice((c) => (c + (key.upArrow ? -1 : 1) + PERMISSIONS.length) % PERMISSIONS.length);
         const digit = Number(input);
         const pick = key.return ? choice : Number.isInteger(digit) && digit >= 1 && digit <= PERMISSIONS.length ? digit - 1 : -1;
@@ -683,10 +699,11 @@ export function SessionComposer({
   // Without the keys: the key that gives them, what else does, and `what` for.
   const idleKey = (what: string): [string, string] => [hint[0], hint[1] ? `${hint[1]} ${what}` : what];
   // `marked`: the keys are all there is to press (no cursor, no choice), so a `›` before them is the blinking mark.
+  // Locked, the line has no way out to the chat: those keys are not named.
   const keys = (items: [string, string][], marked = false) => (
     <Text wrap="truncate" dimColor={!focused}>
       {marked && focused && <Text color="cyan">{caret ? "› " : "  "}</Text>}
-      {items.map(([k, what], i) => (
+      {items.filter(([, what]) => !(locked && what === "chat")).map(([k, what], i) => (
         <Text key={i}>
           <Text color="yellow">{k}</Text> {what}
           {"  "}
@@ -719,14 +736,15 @@ export function SessionComposer({
         title={`Claude asks · ${truncate(title, 40)}`}
         questions={localQuestions}
         onSend={(_, picks) => {
-          onFocus(false);
+          leave();
           typeIn("answer", picks);
         }}
         onCancel={() => {
-          onFocus(false);
+          leave();
           typeIn("cancel");
         }}
-        onLeave={() => onFocus(false)}
+        onLeave={() => leave()}
+        kept={locked}
         onTyped={setTyped}
       />
     );
@@ -746,7 +764,8 @@ export function SessionComposer({
           answer({ behavior: "allow", toolUseID: request.toolUseId, tool_name: request.toolName, updatedInput: { ...request.input, answers, ...(annotations && { annotations }) } }, "answer sent");
         }}
         onCancel={() => answer(permissionResponse(request, false, "The user declined to answer"), "question cancelled")}
-        onLeave={() => onFocus(false)}
+        onLeave={() => leave()}
+        kept={locked}
         onTyped={setTyped}
       />
     );
@@ -886,7 +905,7 @@ export function SessionComposer({
   }
   return (
     <Box ref={box} flexDirection="column" flexShrink={0}>
-      <Frame width={width} color={color} usage={usage}>
+      <Frame width={width} color={color} usage={usage} locked={locked}>
         {body}
       </Frame>
     </Box>

@@ -189,6 +189,32 @@ describe("a viewer of one session", () => {
     app.unmount();
   });
 
+  it("keeps the keys in a locked prompt line from the start, and Alt+L or l unlocks and locks it", async () => {
+    process.env.TMUX = "/tmp/tmux";
+    write([prompt, { type: "assistant", uuid: "a1", timestamp: new Date().toISOString(), cwd, message: { id: "m1", role: "assistant", content: [{ type: "text", text: "answer one" }], stop_reason: "end_turn" } }]);
+    mkdirSync(join(claudeDir(), "sessions"), { recursive: true });
+    writeFileSync(join(claudeDir(), "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "s1", status: "idle" }));
+    updateSettings({ promptLock: true });
+    const app = renderInk(<App cwd={cwd} sessionId="s1" initialMode="chat" />, layout, {
+      wrap: (e) => <ProgressProvider layout={layout}>{e}</ProgressProvider>,
+    });
+    await until(() => app.frame().includes("answer one") && app.frame().includes("Enter send"));
+    expect(app.frame()).toContain("─ 🔒 ─");
+    expect(app.frame()).toContain("Alt+l lock");
+    // Tab does not leave the locked line.
+    await app.press("\t");
+    expect(app.frame()).toContain("Enter send");
+    // Alt+L unlocks it (the keys stay until Tab), l in the chat locks it again.
+    await app.press("\u001bl");
+    await until(() => !app.frame().includes("🔒"));
+    await app.press("\t");
+    await until(() => !app.frame().includes("Enter send"));
+    await app.press("l");
+    await until(() => app.frame().includes("🔒") && app.frame().includes("Enter send"));
+    app.unmount();
+    updateSettings({ promptLock: false });
+  });
+
   it("gives the chat's keys with Alt and its filter with Ctrl+F from the prompt line, which gets the keys back", async () => {
     process.env.TMUX = "/tmp/tmux";
     const ts = new Date().toISOString();

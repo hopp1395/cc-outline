@@ -22,7 +22,7 @@ import { projectDir } from "../src/transcript/locate.js";
 import { App } from "../src/tui/App.js";
 import type { Layout } from "../src/tui/layout.js";
 import { ProgressProvider } from "../src/tui/ProgressDialog.js";
-import { SESSION_RESET_ACTIONS, SETTING_ROWS, SettingsView, settingsEntries } from "../src/tui/SettingsView.js";
+import { PROMPT_LINE_ROWS, SESSION_RESET_ACTIONS, SETTING_ROWS, SettingsView, settingsEntries } from "../src/tui/SettingsView.js";
 import type { Update } from "../src/tui/useUpdate.js";
 
 const layout: Layout = { columns: 120, rows: 24, listWidth: 40, previewWidth: 77, bodyHeight: 20 };
@@ -103,7 +103,7 @@ describe("the Settings view of a viewer of one session", () => {
     expect(keys.sort()).toEqual([...SESSION_VIEWER_KEYS].sort());
     expect(entries.filter((e) => "id" in e)).toEqual(SESSION_RESET_ACTIONS);
     // Every key has its row.
-    expect(SESSION_VIEWER_KEYS.every((k) => SETTING_ROWS.some((r) => r.key === k))).toBe(true);
+    expect(SESSION_VIEWER_KEYS.every((k) => [...SETTING_ROWS, ...PROMPT_LINE_ROWS].some((r) => r.key === k))).toBe(true);
   });
 
   it("changes, marks and resets them apart from the project's viewer", async () => {

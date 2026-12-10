@@ -175,6 +175,7 @@ export function QuestionDialog({
   onSend,
   onCancel,
   onLeave,
+  kept = false,
   onTyped,
   inline = false,
   active = true,
@@ -189,6 +190,8 @@ export function QuestionDialog({
   onCancel: () => void;
   /** Tab: hands the keys back without answering (`←→` still switch the question); without it Tab switches the question. */
   onLeave?: () => void;
+  /** The keys stay here (a locked prompt line): Tab does not hand them back, and the key help does not offer it. */
+  kept?: boolean;
   /** Hears what is typed into the "Other…" fields, joined: kept if the dialog closes because another app answered. */
   onTyped?: (text: string) => void;
   /** Drawn in place of a remote viewer's prompt line, as wide as the pane and in its frame, instead of over the view. */
@@ -243,7 +246,7 @@ export function QuestionDialog({
   useInput((input, key) => {
     setNotice(undefined);
     if (key.escape) return onCancel();
-    if (key.tab && onLeave) return onLeave();
+    if (key.tab && onLeave) return kept ? undefined : onLeave();
     if (key.tab) return go(tab + (key.shift ? -1 : 1));
     // In a prompt line's place, Shift, Ctrl and Alt with ↑↓ Home End (Alt with ←→) move through the sessions, turns and
     // the answer: the options and a typed answer take the keys alone.
@@ -388,7 +391,7 @@ export function QuestionDialog({
           ? [["↑↓", "row"], ["Space", "check"], ["Enter", tabbed ? "next" : "send"]]
           : [["↑↓", "row"], ["Enter", tabbed ? "choose" : "send"], [questions[q]!.options.length > 1 ? `1-${questions[q]!.options.length}` : "1", ""]];
   if (tabbed) keyItems.push(["←→", "question"]);
-  if (onLeave) keyItems.push(["Esc", "cancel the question"], ["Tab", "chat"]);
+  if (onLeave) keyItems.push(["Esc", "cancel the question"], ...(kept ? [] : [["Tab", "chat"] as [string, string]]));
   else keyItems.push(["Esc", inline ? "chat" : "later"]);
   const shownKeys = waiting ? [idle] : keyItems;
 

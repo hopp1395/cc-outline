@@ -148,6 +148,11 @@ export interface Settings {
   placement: Placement;
   /** q asks before the viewer quits. */
   confirmQuit: boolean;
+  /**
+   * A viewer with a prompt line (the Remote Control Viewer, a viewer of one session): the line keeps the keys; clicks
+   * and keys still work the lists and the chat, but never take the keys from it (Alt+L, or l outside the line, switches it).
+   */
+  promptLock: boolean;
   /** The selected list entry scrolls when it is too long. */
   marquee: boolean;
   /** Lists ordered by time get a line with the date above each day's entries. */
@@ -247,6 +252,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoOpen: "always",
   placement: "right",
   confirmQuit: true,
+  promptLock: false,
   marquee: true,
   dateSeparators: true,
   pinnedFavorites: false,
@@ -357,6 +363,7 @@ export const SESSION_VIEWER_KEYS = [
   "pinnedFavorites",
   "filterIn",
   "confirmQuit",
+  "promptLock",
   "rememberPositions",
 ] as const satisfies readonly (keyof Settings)[];
 export type SessionViewerKey = (typeof SESSION_VIEWER_KEYS)[number];
@@ -382,6 +389,7 @@ export const RC_VIEWER_KEYS = [
   "pinnedFavorites",
   "filterIn",
   "confirmQuit",
+  "promptLock",
   "rememberPositions",
 ] as const satisfies readonly (keyof Settings)[];
 export const isRcViewerKey = (key: string): boolean => (RC_VIEWER_KEYS as readonly string[]).includes(key);
