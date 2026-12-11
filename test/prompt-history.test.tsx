@@ -92,10 +92,12 @@ const text = (frame: string) => {
 describe("the prompt line's history", () => {
   it("brings back older prompts with ↑, newer with ↓, and past the newest what was written", async () => {
     const { view } = composer(["newest", "older", "oldest"]);
-    // Last in the key help, cut first on a narrow pane.
-    await expect.poll(view.frame).toContain("PgUp/Dn scroll  ↑↓ histo…");
+    await expect.poll(view.frame).toContain("↑↓ history");
     await view.press("draft");
     await expect.poll(() => text(view.frame())).toBe("draft");
+    // Last in the key help, cut first on a narrow pane (with text, Enter send and Esc Esc clear come first).
+    expect(view.frame()).toContain("Tab chat  PgUp/Dn s…");
+    expect(view.frame()).not.toContain("↑↓ history");
     await view.press(UP);
     await expect.poll(() => text(view.frame())).toBe("newest");
     await view.press(UP);
@@ -195,7 +197,7 @@ describe("the prompt line's history", () => {
 
   it("names ↑↓ only where there is a history", async () => {
     const { view } = composer([]);
-    await expect.poll(view.frame).toContain("Enter send");
+    await expect.poll(view.frame).toContain("^J new line");
     expect(view.frame()).not.toContain("↑↓");
     view.unmount();
   });

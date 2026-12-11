@@ -384,25 +384,41 @@ export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, go
           flash ??
           (inItems
             ? [
-                { text: "↑↓ item", priority: 4 },
-                { text: "↵ send", priority: 4 },
-                { text: "␣ done+next", priority: 4 },
-                { text: "o open", priority: 1 },
+                // An empty list has nothing to send, tick, edit or move: only a adds one.
+                ...(current
+                  ? [
+                      { text: "↑↓ item", priority: 4 },
+                      { text: "↵ send", priority: 4 },
+                      { text: "␣ done+next", priority: 4 },
+                      ...(current.status !== "open" ? [{ text: "o open", priority: 1 }] : []),
+                    ]
+                  : []),
                 { text: "a add", priority: 2 },
-                { text: "m edit", priority: 2 },
-                { text: "d delete", priority: 2 },
-                { text: "⇧J/K move", priority: 1 },
+                ...(current
+                  ? [
+                      { text: "m edit", priority: 2 },
+                      { text: "d delete", priority: 2 },
+                    ]
+                  : []),
+                ...((list?.items.length ?? 0) > 1 ? [{ text: "⇧J/K move", priority: 1 }] : []),
                 { text: "Esc lists", priority: 3 },
               ]
             : [
-                { text: "↑↓ list", priority: 4 },
-                { text: "↵ items", priority: 4 },
-                orderFooter(order, "oldest-first"),
-                ...markFooter(favorites.isMarked(list?.id), markedCount),
+                ...(list
+                  ? [
+                      { text: "↑↓ list", priority: 4 },
+                      { text: "↵ items", priority: 4 },
+                      orderFooter(order, "oldest-first"),
+                    ]
+                  : []),
+                ...markFooter(favorites.isMarked(list?.id), markedCount, list !== undefined),
                 ...filter.footer,
-                { text: "m rename", priority: 2 },
-                { text: "d delete", priority: 2 },
-                { text: "1-7/tab view", priority: 1 },
+                ...(list
+                  ? [
+                      { text: "m rename", priority: 2 },
+                      { text: "d delete", priority: 2 },
+                    ]
+                  : []),
               ])
         }
       />

@@ -450,14 +450,14 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
         <Preview header={header} lines={lines} scroll={scroll.scroll} width={previewWidth} height={bodyHeight} onWheel={(d) => scroll.by(d)} />
       }
       footer={[
-        { text: "↑↓ day", priority: 4 },
+        ...(entries.length > 0 ? [{ text: "↑↓ day", priority: 4 }] : []),
         { text: "PgUp/Dn scroll", priority: 1 },
-        ...markFooter(favorites.isMarked(selected?.day), markedCount),
+        ...markFooter(favorites.isMarked(selected?.day), markedCount, selected !== undefined),
         ...filter.footer,
-        onLoadMore ? { text: "↵ load more", priority: 3 } : { text: "↵ table", on: table, priority: 3 },
+        ...(onLoadMore ? [{ text: "↵ load more", priority: 3 }] : selected || table ? [{ text: "↵ table", on: table, priority: 3 }] : []),
         ...(table ? [] : [{ text: `v ${VALUE_KEYS[value]}`, on: true, priority: 3 }]),
-        { text: `m ${model ? shortModel(model) : "all"}`, on: true, priority: 3 },
-        { text: "1-6/tab view", priority: 1 },
+        // m switches between the models read; with none read yet there is nothing to switch.
+        ...(models.length > 0 ? [{ text: `m ${model ? shortModel(model) : "all"}`, on: true, priority: 3 }] : []),
       ]}
     />
     {filter.dialog}

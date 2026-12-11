@@ -693,7 +693,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("What to do with this session?"));
     expect(view.frame()).toContain("Bring its terminal to the front");
     await view.press("\r");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("hello a");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
@@ -716,7 +716,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     expect(view.frame()).not.toContain("draft of a");
     // Space from the sessions column gives the line the keys.
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("hello b");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(4);
@@ -735,7 +735,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("draft of a"));
     // A click on the line gives it the keys too.
     await view.click(10, size.rows - 2);
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("draft of a");
     view.unmount();
   });
@@ -746,19 +746,19 @@ describe("the Remote Control Viewer's prompt line", () => {
     updateSettings({ promptLock: true });
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     // Locked from the start: the line has the keys, its frame shows the lock, the help line says how to unlock.
-    await until(() => view.frame().includes("answer of first work") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("answer of first work") && view.frame().includes("^J new line"));
     expect(view.frame()).toContain("─ 🔒 ─");
     expect(view.frame()).toContain("Alt+l lock");
     // Tab and Esc on the empty line do not leave it, and its key help offers no way out.
     await view.press("\u001b");
     await view.press("\t");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).not.toContain("Esc chat");
     // A click on the other session selects it; the keys stay in the line, which sends to it.
     const row = view.frame().split("\n").findIndex((l) => l.includes("second work"));
     await view.click(20, row + 1);
     await until(() => view.frame().includes("answer of second work"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("hello b");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
@@ -771,7 +771,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.click(20, row + 1);
     await until(() => view.frame().includes("What to do with this session?"));
     await view.press("\u001b");
-    await until(() => !view.frame().includes("What to do with this session?") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("What to do with this session?") && view.frame().includes("^J new line"));
     // Alt+L unlocks: the lock goes, and Tab gives the keys to the chat again.
     await view.press("\u001bl");
     await until(() => !view.frame().includes("🔒"));
@@ -780,7 +780,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("Space or a click"));
     // l outside the line locks it again, and the keys go back to it.
     await view.press("l");
-    await until(() => view.frame().includes("🔒") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("🔒") && view.frame().includes("^J new line"));
     view.unmount();
     updateSettings({ promptLock: false });
   });
@@ -820,14 +820,14 @@ describe("the Remote Control Viewer's prompt line", () => {
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     await until(() => view.frame().includes("went on") && view.frame().includes("ended work"));
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
 
     // Ctrl+↑: the turn before, the keys still in the line; Ctrl+End the newest, Ctrl+Home the first.
     await view.press("\u001b[1;5A");
     await until(() => view.frame().includes("answer of first work"));
     expect(view.frame()).not.toContain("went on");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("\u001b[1;5F");
     await until(() => view.frame().includes("went on"));
     await view.press("\u001b[1;5H");
@@ -845,7 +845,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("draft of a");
     await view.press("\u001b[1;2B");
     await until(() => view.frame().includes("answer of second work"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).not.toContain("draft of a");
     // The ended one (Shift+End: the last) takes no prompt: the line says why and keeps the keys, typing goes nowhere.
     await view.press("\u001b[1;2F");
@@ -854,11 +854,11 @@ describe("the Remote Control Viewer's prompt line", () => {
     expect(view.frame()).toContain("Tab chat  ⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
     await view.press("zz");
     await view.press("\u001b[1;2A");
-    await until(() => view.frame().includes("answer of second work") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("answer of second work") && view.frame().includes("^J new line"));
     expect(view.frame()).not.toContain("zz");
     await view.press("\u001b[1;2H");
     await until(() => view.frame().includes("draft of a"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     view.unmount();
   });
 
@@ -927,7 +927,7 @@ describe("the Remote Control Viewer's prompt line", () => {
 
     // The prompt line: the key help says so; Alt+o and Alt+n act, an unused Alt key types nothing, the keys stay.
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("Alt+key view keys");
     await view.press("ab");
     await view.press("\u001bn");
@@ -936,7 +936,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("\u001b1");
     await view.press("c");
     await until(() => view.frame().includes("abc"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("\u001bt");
     await expect.poll(() => readSettings().showTools).not.toBe(tools);
 
@@ -949,7 +949,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("d");
     await until(() => view.frame().includes("abcd"));
     expect(view.frame()).not.toContain("zq");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     updateSettings({ showTools: tools });
     view.unmount();
   });
@@ -984,7 +984,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     // q is a letter of the prompt here, not quitting.
     await view.press("q");
     await view.press("\u0013");
-    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("^J new line"));
     expect(view.frame()).toContain(`look at "${shot}"q`);
     expect(view.frame()).not.toContain("go along");
     await view.press("\r");
@@ -1173,7 +1173,7 @@ describe("answering a remote session in the Remote Control Viewer", () => {
     await until(() => view.frame().includes("Prompt for Claude Code · ◈ rc-test"));
     expect(view.frame()).toContain("Into the prompt line (Enter sends); images uploaded.");
     await view.press("\u0013");
-    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("^J new line"));
     // The placeholder stays in the text; only the image it names goes along.
     expect(view.frame()).toContain("what is [Image #1]?");
     expect(view.frame()).toContain("⎘ [Image #1] go along");

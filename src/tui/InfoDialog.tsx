@@ -91,7 +91,6 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
   sessions: [
     ...LIST_KEYS("session"),
-    ["s", "newest / oldest first"],
     ["↵", "resume, move, export, import…"],
     ["c", "copy resume command"],
     ["d Del", "move to trash"],
@@ -111,7 +110,6 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
   monitor: [
     ...LIST_KEYS("day"),
-    ["s", "newest / oldest first"],
     ["↵", "chart / table of responses"],
     ["v", "overall / speed / wait / responses"],
     ["m", "model"],

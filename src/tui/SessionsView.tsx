@@ -1377,44 +1377,36 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
 
   const footer = trashOpen
     ? [
-        { text: "↑↓ session", priority: 4 },
+        ...(session ? [{ text: "↑↓ session", priority: 4 }] : []),
         { text: "PgUp/Dn scroll", priority: 1 },
-        { text: "u restore", priority: 4 },
+        ...(session ? [{ text: "u restore", priority: 4 }] : []),
         ...(attachments.length > 0 ? [{ text: "o attachments", priority: 2 }] : []),
-        { text: "x delete", priority: 3 },
-        { text: "X empty", priority: 2 },
+        ...(session ? [{ text: "x delete", priority: 3 }] : []),
+        ...(trash.length > 0 ? [{ text: "X empty", priority: 2 }] : []),
         { text: "a filter", on: filterIsSet(shownFilter, ownDir), priority: 2 },
         { text: "T trash", on: true },
       ]
     : [
         { text: "↑↓ session", priority: 4 },
         { text: "PgUp/Dn scroll", priority: 1 },
-        ...markFooter(favorites.isMarked(session && sessionKey(session)), markedCount),
+        ...markFooter(favorites.isMarked(session && sessionKey(session)), markedCount, session !== undefined),
         ...filter.footer,
-        {
-          text: rcViewerSelected
-            ? host
-              ? "↵ Remote Control"
-              : "↵ Remote Control Viewer"
-            : onLoadMore
-            ? "↵ load more"
+        ...(rcViewerSelected
+          ? [{ text: host ? "↵ Remote Control" : "↵ Remote Control Viewer", priority: 3 }]
+          : onLoadMore
+            ? [{ text: "↵ load more", priority: 3 }]
             : onImport
-              ? "↵ import"
-              : session?.remote
-                ? "↵ open…"
-                : session
-                ? enterLabel(situationOf(session).situation)
-                : "↵ start",
-          priority: 3,
-        },
-        { text: "c copy resume", priority: 2 },
+              ? [{ text: "↵ import", priority: 3 }]
+              : session
+                ? [{ text: session.remote ? "↵ open…" : enterLabel(situationOf(session).situation), priority: 3 }]
+                : []),
+        ...(session ? [{ text: "c copy resume", priority: 2 }] : []),
         ...(attachments.length > 0 ? [{ text: "o attachments", priority: 2 }] : []),
-        { text: "d delete", priority: 2 },
+        ...(session ? [{ text: "d delete", priority: 2 }] : []),
         ...(lastTrashed ? [{ text: "u undo", priority: 3 }] : []),
         { text: "a filter", on: filterIsSet(shownFilter, ownDir), priority: 2 },
         { text: "T trash", priority: 2 },
         { text: host ? "k Remote Control" : "k Remote Control Viewer", priority: 1 },
-        { text: host ? "1-3/tab view" : "1-6/tab view", priority: 1 },
       ];
 
   // The list; above it, outside the trash, the Remote Control Viewer's row.

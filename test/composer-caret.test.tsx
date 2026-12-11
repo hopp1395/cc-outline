@@ -43,7 +43,7 @@ describe("the mark of where the keys go", () => {
 
   it("blinks the prompt line's cursor while the line has the keys", async () => {
     const view = composer(true);
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     const from = view.count();
     await tick(5 * TIMING.blink);
     const frames = view.frames.slice(from);
@@ -54,7 +54,7 @@ describe("the mark of where the keys go", () => {
 
   it("keeps the cursor on while one types", async () => {
     const view = composer(true);
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("a");
     const from = view.count();
     for (let i = 0; i < 12; i++) {
@@ -67,7 +67,7 @@ describe("the mark of where the keys go", () => {
 
   it("holds the cursor steady while the window has not the focus, and shows none without the keys", async () => {
     const steady = composer(true, false);
-    await until(() => steady.frame().includes("Enter send"));
+    await until(() => steady.frame().includes("^J new line"));
     const from = steady.count();
     await tick(5 * TIMING.blink);
     expect(steady.frames.slice(from).every((f) => f.includes(INVERSE))).toBe(true);
