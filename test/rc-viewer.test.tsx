@@ -405,7 +405,9 @@ describe("the Remote Control Viewer's three columns", () => {
   });
 
   it("has a Sessions view (2) of every project, and shows a session there from Remote Control and back", async () => {
-    session("s-a", "first work", 30, "Answer of a.");
+    // Written in the same millisecond, the order would be the file system's: a's transcript is made older.
+    const a = session("s-a", "first work", 30, "Answer of a.");
+    utimesSync(a, new Date(Date.now() - 30 * 60_000), new Date(Date.now() - 30 * 60_000));
     session("s-b", "second work", 10, "Answer of b.");
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     await until(() => view.frame().includes("Answer of b."));
