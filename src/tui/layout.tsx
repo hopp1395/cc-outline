@@ -515,15 +515,14 @@ export function barBackground(color: string | undefined, focused: boolean): stri
 /** Background of the list selection while the focus is elsewhere, like an inactive editor list. */
 const INACTIVE_SELECTION = "#3a3d41";
 
-/** A tab of the top bar: its number key, its name and the view it shows. */
-export interface Tab {
-  key: string;
-  label: string;
-  mode: Mode;
-}
+/** What a tab of the top bar does instead of showing a view: the Remote Control Viewer's 9 starts a new session. */
+export type TabAction = "new-session";
+
+/** A tab of the top bar: its number key, its name and the view it shows, or the action it opens (never shown as the open one). */
+export type Tab = { key: string; label: string } & ({ mode: Mode; action?: undefined } | { action: TabAction; mode?: undefined });
 
 /** The top bar's tabs, in order, with their number key. */
-const TABS: Tab[] = [
+const TABS: (Tab & { mode: Mode })[] = [
   { key: "1", label: "Chat", mode: "chat" },
   { key: "2", label: "Changes", mode: "git" },
   { key: "3", label: "Plan", mode: "plan" },
@@ -532,10 +531,15 @@ const TABS: Tab[] = [
   { key: "6", label: "Settings", mode: "settings" },
   { key: "7", label: "Todo", mode: "todo" },
 ];
-/** The Remote Control Viewer's tabs (`cco rc-viewer`): its three columns, drawn by the chat, and its own settings. */
+/**
+ * The Remote Control Viewer's tabs (`cco rc-viewer`): its three columns, drawn by the chat, the sessions of every project, its own
+ * settings, and 9, which starts a new session (a dialog over the view shown).
+ */
 export const RC_VIEWER_TABS: Tab[] = [
   { key: "1", label: "Remote Control", mode: "chat" },
-  { key: "2", label: "Settings", mode: "settings" },
+  { key: "2", label: "Sessions", mode: "sessions" },
+  { key: "3", label: "Settings", mode: "settings" },
+  { key: "9", label: "New Session", action: "new-session" },
 ];
 
 /** Tabs of its own instead of the views' (the Remote Control Viewer's); undefined for the views'. */
@@ -556,14 +560,27 @@ function shownTabs(settings: Settings, mode: Mode, own?: Tab[]) {
 export function tabAt(x: number, settings: Settings, mode: Mode, avatar?: string, own?: Tab[]): Mode | undefined {
   const lead = stringWidth(avatarLead(avatar));
   if (x >= 0 && x < lead) return !own && isViewShown(settings, "accounts") ? "accounts" : undefined;
-  let start = lead + 1;
+  return tabHit(x - lead - 1, settings, mode, own)?.mode;
+}
+
+/** The action of the tab at column `x` of the top bar (the Remote Control Viewer's 9), or undefined. */
+export function tabActionAt(x: number, settings: Settings, mode: Mode, avatar?: string, own?: Tab[]): TabAction | undefined {
+  return tabHit(x - stringWidth(avatarLead(avatar)) - 1, settings, mode, own)?.action;
+}
+
+/** The tab at column `x` counted from the first tab's start. */
+function tabHit(x: number, settings: Settings, mode: Mode, own?: Tab[]): Tab | undefined {
+  let start = 0;
   for (const tab of shownTabs(settings, mode, own)) {
     const end = start + tabText(tab, settings.compactView !== "off" && tab.mode !== mode).length;
-    if (x >= start && x < end) return tab.mode;
+    if (x >= start && x < end) return tab;
     start = end;
   }
   return undefined;
 }
+
+/** After the last tab: the status that follows is the view's, not a tab. */
+export const TAB_SEPARATOR = " │";
 
 /** The columns the session's title takes at most in the top bar of a viewer of one session. */
 const VIEWER_TITLE_WIDTH = 40;
@@ -588,17 +605,19 @@ function Tabs({ mode, focused }: { mode: Mode; focused: boolean }) {
       <Text> </Text>
       {shownTabs(settings, mode, own).map((tab) =>
         tab.mode === mode ? (
-          <Text key={tab.mode} inverse bold>
+          <Text key={tab.key} inverse bold>
             {tabText(tab)}
           </Text>
         ) : (
-          <Text key={tab.mode} dimColor={!focused}>
+          <Text key={tab.key} dimColor={!focused}>
             {tabText(tab, compact)}
           </Text>
         ),
       )}
       {/* A viewer of one session: its two tabs, then whose chat it is. */}
       {viewer && <Text dimColor={!focused}>{` ${truncate(viewer.title, VIEWER_TITLE_WIDTH)}`}</Text>}
+      {/* Where the tabs end and the status (counts, positions) begins. */}
+      <Text dimColor>{TAB_SEPARATOR}</Text>
     </Text>
   );
 }
@@ -794,8 +813,11 @@ export function Screen({ layout, mode, status, list, preview, footer: viewFooter
               <Text> </Text>
               {update.notice && <Text color="green">{`updated to v${update.notice} · restart Claude Code for the plugin · `}</Text>}
               <ReloadStatus />
-              {!layout.compact && aside?.status}
-              {!layout.compact && status}
+              {/* The status dimmed, set off from the tabs. */}
+              <Text dimColor>
+                {!layout.compact && aside?.status}
+                {!layout.compact && status}
+              </Text>
             </Text>
           </Box>
         </Box>

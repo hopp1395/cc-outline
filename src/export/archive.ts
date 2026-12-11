@@ -391,3 +391,22 @@ export function importSummary(result: ImportResult): string {
   }
   return parts.join(" · ");
 }
+
+/** The folders the sessions of an export archive ran in, as their backups name them, each once; [] for an archive that cannot be read. */
+export function archiveFolders(file: string): string[] {
+  try {
+    const folders = readZip(file)
+      .filter((e) => /^[^/]+-backup\/manifest\.json$/.test(e.name))
+      .map((e) => {
+        try {
+          return (JSON.parse(e.data().toString("utf8")) as Partial<BackupManifest>).cwd;
+        } catch {
+          return undefined;
+        }
+      })
+      .filter((cwd): cwd is string => typeof cwd === "string" && cwd !== "");
+    return [...new Set(folders)];
+  } catch {
+    return [];
+  }
+}

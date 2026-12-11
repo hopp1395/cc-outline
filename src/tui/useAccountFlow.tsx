@@ -18,7 +18,7 @@ import {
   type AccountTrashEntry,
 } from "../accountTrash.js";
 import { TypedConfirmDialog, type TypedConfirmation } from "./TypedConfirmDialog.js";
-import { detectTerminal, openInDefaultApp, resumeForPairing, resumeInNewWindow, resumeShellCommand, scriptInNewWindow } from "../open.js";
+import { detectTerminal, openInDefaultApp, resumeForPairing, resumeInNewWindow, resumeShellCommand, scriptInNewWindow, type Fresh } from "../open.js";
 import { TIMING } from "../timing.js";
 import { SessionReader, type SessionSummary } from "../transcript/sessions.js";
 import { predecessors } from "../transcript/continuation.js";
@@ -84,6 +84,18 @@ export interface OwnSession {
 export function ownSession(path: string, cwd: string): OwnSession {
   const summary: SessionSummary = { ...new SessionReader(path).update(), continues: predecessors(path).map((f) => basename(f, ".jsonl")) };
   return { summary, claude: runningSessions().get(summary.id), dir: summary.cwd ?? cwd };
+}
+
+/** How `startNew` starts a new session. */
+export interface NewSessionOptions {
+  /** Leave out installing the plugin there (it failed, and the user goes on without hooks). */
+  skipPlugin?: boolean;
+  /** Connected to claude.ai from the start (`claude --remote-control`). */
+  remoteControl?: boolean;
+  /** The title of its window. */
+  name?: string;
+  /** Its id, once its window is asked for (or the command to start it by hand shows). */
+  onStarted?: (id: string) => void;
 }
 
 interface Options {
@@ -258,7 +270,7 @@ export function useAccountFlow({ layout, claudePid, onPairStarted, notify, onCop
    * Starts the session `id` in `account`, in the folder `dir`, in a new window, where its hook opens a viewer of its
    * own; without a terminal to open one in, the dialog shows the command. `fresh`: a new session under that id.
    */
-  const startThere = (id: string, account: Account, dir: string, title: string, name: string, fresh: boolean) => {
+  const startThere = (id: string, account: Account, dir: string, title: string, name: string, fresh: Fresh) => {
     if (!detectTerminal()) {
       const command = resumeShellCommand(id, account.dir, process.platform, fresh);
       return setRun({
@@ -290,15 +302,20 @@ export function useAccountFlow({ layout, claudePid, onPairStarted, notify, onCop
     if (result.copy) startThere(result.copy.id, account, dir, title, sessionTitle(s), false);
   };
 
-  /** Starts a new session in `account`, in the folder `dir`, in a new window. The cco plugin is installed there first if it lacks it. */
-  const startNew = async (account: Account, dir: string, skipPlugin = false) => {
+  /**
+   * Starts a new session in `account`, in the folder `dir`, in a new window. The cco plugin is installed there first if it lacks it.
+   * `remoteControl`: connected to claude.ai from the start (`--remote-control`); `onStarted` gets its id once its window is asked for.
+   */
+  const startNew = async (account: Account, dir: string, opts: NewSessionOptions = {}) => {
     const title = `New session in ${account.email}`;
-    const result = await continueInAccount({ account, fromEmail, skipPlugin }, (steps) => setRun(continueProgress(account, steps, tilde(dir), title)));
+    const result = await continueInAccount({ account, fromEmail, skipPlugin: opts.skipPlugin }, (steps) => setRun(continueProgress(account, steps, tilde(dir), title)));
     if (result.kind === "plugin-failed")
-      return pluginFailed(result.steps, title, [truncate(`a new session in ${account.email}`, HEAD_WIDTH), truncate(`in ${tilde(dir)}`, HEAD_WIDTH)], () => void startNew(account, dir, true));
+      return pluginFailed(result.steps, title, [truncate(`a new session in ${account.email}`, HEAD_WIDTH), truncate(`in ${tilde(dir)}`, HEAD_WIDTH)], () => void startNew(account, dir, { ...opts, skipPlugin: true }));
     if (result.kind === "failed") return setRun({ title, status: "failed", text: "No session was started", lines: [result.message] });
     setRun(undefined);
-    startThere(randomUUID(), account, dir, title, "new session", true);
+    const id = randomUUID();
+    startThere(id, account, dir, title, opts.name ?? "new session", opts.remoteControl ? "remote-control" : true);
+    opts.onStarted?.(id);
   };
 
   /**
@@ -519,6 +536,7 @@ export function useAccountFlow({ layout, claudePid, onPairStarted, notify, onCop
   return {
     askAccount,
     askHow,
+    startNew,
     accountMenu,
     askAddAccount,
     askTrash,

@@ -7,7 +7,7 @@ import stringWidth from "string-width";
 import { gatherExtras } from "../statusline/extras.js";
 import { isStatusLinePreset, renderStatusLine, sampleInput, STATUS_LINE_VALUES, type StatusInput, type StatusLineSetting } from "../statusline/render.js";
 import { applyStatusLine, describeStatusLine, hasOwnStatusLine, readStatusLineState, statusLineInputFile, syncStatusLineSetting } from "../statusline/setup.js";
-import { ACCOUNT_DIRS_SEPARATOR, AUTO_OPEN_VALUES, COMPACT_COLUMNS_VALUES, COMPACT_SPLIT_VALUES, COMPACT_VIEW_VALUES, DEFAULT_SETTINGS, FILTER_IN_VALUES, PLACEMENT_VALUES, RANGE_NAMES, RANGE_VALUES, RC_VIEWER_RANGE_NAMES, RC_VIEWER_RANGE_VALUES, rcViewerCutoff, UPDATE_VALUES, VIEW_SETTINGS, isRcViewer, isRcViewerKey, isSessionViewerKey, ownSettingsFile, rangeStart, readMainSettings, reloadSettings, resetSessionViewerSettings, updateSettings, type ColumnWidth, type CompactView, type ListRange, type Settings, type UpdateMode } from "../settings.js";
+import { ACCOUNT_DIRS_SEPARATOR, AUTO_OPEN_VALUES, COMPACT_COLUMNS_VALUES, COMPACT_SPLIT_VALUES, COMPACT_VIEW_VALUES, DEFAULT_SETTINGS, defaultSettings, FILTER_IN_VALUES, PLACEMENT_VALUES, RANGE_NAMES, RANGE_VALUES, RC_VIEWER_RANGE_NAMES, RC_VIEWER_RANGE_VALUES, rcViewerCutoff, UPDATE_VALUES, VIEW_SETTINGS, isRcViewer, isRcViewerKey, isSessionViewerKey, ownSettingsFile, rangeStart, readMainSettings, reloadSettings, resetSessionViewerSettings, updateSettings, type ColumnWidth, type CompactView, type ListRange, type Settings, type UpdateMode } from "../settings.js";
 import { detectTerminal, TERMINAL_NAMES, type Terminal } from "../open.js";
 import { claudeBinDir } from "../addAccount.js";
 import { marketplaceSource } from "../accountSetup.js";
@@ -975,7 +975,7 @@ export function settingLines(row: Row, current: string | boolean, width: number,
     const entries: [string, string, boolean][] = [
       ...(own ? [[row.ownName?.(current as string) ?? (current as string), row.ownMeaning?.(current as string) ?? "your own", true] as [string, string, boolean]] : []),
       ...row.values.map(([value, meaning]): [string, string, boolean] => [
-        valueName(value) + (value === DEFAULT_SETTINGS[row.key] ? " (default)" : ""),
+        valueName(value) + (value === defaultSettings()[row.key] ? " (default)" : ""),
         textOf(meaning, context),
         value === current,
       ]),
@@ -1001,7 +1001,7 @@ export function settingLines(row: Row, current: string | boolean, width: number,
     compact = false;
     // A blank line below the heading and between the values: most take two or three lines with their example.
     lines.push("");
-    const name = valueName(value) + (value === DEFAULT_SETTINGS[row.key] ? " (default)" : "");
+    const name = valueName(value) + (value === defaultSettings()[row.key] ? " (default)" : "");
     // The value on a line of its own, what it does indented below it.
     // Names in colour, so they stand out from their descriptions: the current one green, the others gray.
     lines.push(selected ? `\u001b[32m● ${name}\u001b[39m` : `${dim("○")} \u001b[90m${name}\u001b[39m`, ...wrap(textOf(meaning, context), "  "));
@@ -1442,7 +1442,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const changed = rows.filter((r) => settings[r.key] !== DEFAULT_SETTINGS[r.key]);
+  const changed = rows.filter((r) => settings[r.key] !== defaultSettings()[r.key]);
   // A viewer of one session: the settings that differ from the project's viewer's now.
   const main = useMemo(() => (reset?.id === "main" ? readMainSettings() : undefined), [reset?.id, settings, confirmation]);
   const different = main ? rows.filter((r) => settings[r.key] !== main[r.key]) : [];
@@ -1521,7 +1521,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
             : previewHeader(`${row!.group}: ${row!.label}`, previewWidth, {
                 marker: "⚙ ",
                 style: bold,
-                details: [`${valueName(current!)} · default ${valueName(DEFAULT_SETTINGS[row!.key])}`],
+                details: [`${valueName(current!)} · default ${valueName(defaultSettings()[row!.key])}`],
               }),
         headerHeight,
       ),
@@ -1574,7 +1574,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
       ],
       onConfirm: () => {
         if (oneSession) resetSessionViewerSettings("defaults");
-        else set({ ...DEFAULT_SETTINGS });
+        else set({ ...defaultSettings() });
         favorites.clear();
       },
     });
@@ -1733,7 +1733,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
       }
       if (input === "u" && flow.undoTrash()) return;
       if (onUpdate && input === "c") return copyCommands();
-      if (input === "r" && row) return set({ [row.key]: DEFAULT_SETTINGS[row.key] });
+      if (input === "r" && row) return set({ [row.key]: defaultSettings()[row.key] });
       if (input === "R" && canReset) return askResetSettings();
       handleNavigation(input, key, { ...filter.nav, scroll, page: viewport - 2 });
     },
@@ -1744,7 +1744,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
   const rowParts = (e: Entry): { value: string; color?: string; background?: string; label: string } => {
     if ("key" in e) {
       const value = settings[e.key];
-      return { value: rowValueName(e, value), color: value === DEFAULT_SETTINGS[e.key] ? undefined : "yellow", label: e.label };
+      return { value: rowValueName(e, value), color: value === defaultSettings()[e.key] ? undefined : "yellow", label: e.label };
     }
     if ("account" in e && e.account === "quota") {
       // The fuller window's percentage, coloured as in the top bar.
@@ -1873,7 +1873,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
           ...markFooter(favorites.isMarked(entryKey), marked),
           ...filter.footer,
           ...(canReset ? [{ text: "R reset all", priority: 2 }] : []),
-          { text: isRcViewer() ? "1/2 view" : oneSession ? "1/6/tab view" : "1-6/tab view", priority: 1 },
+          { text: isRcViewer() ? "1-3/tab view" : oneSession ? "1/6/tab view" : "1-6/tab view", priority: 1 },
         ]}
       />
       {confirmation && (

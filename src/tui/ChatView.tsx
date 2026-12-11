@@ -1158,7 +1158,7 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
           { text: "T to-do", priority: 1 },
           ...(items.length > 0 ? [{ text: `o ${plural(items.length, "attachment")}`, priority: 3 }] : []),
           ...(currentAgents.length > 0 ? [{ text: `a ${plural(currentAgents.length, "agent")}`, priority: 3 }] : []),
-          { text: isRcViewer() ? "1/2 view" : "1-6/tab view", priority: 1 },
+          { text: isRcViewer() ? "1-3 view" : "1-6/tab view", priority: 1 },
         ])
       }
     />

@@ -166,6 +166,21 @@ describe("sessionOptions", () => {
     expect(sessionOptions({ ...base, viewers: 1, terminal: false }).options.find((o) => o.id === "viewer-front")!.disabled).toBe("no Windows Terminal, WezTerm or tmux");
   });
 
+  it("leaves out what needs a Claude Code of its own in the Remote Control Viewer's Sessions, and shows a session in its Remote Control view", () => {
+    const rc = { unpairable: true, rcViewer: { runs: true, listed: true, inside: true } };
+    expect(shown({ ...rc, state: "active" })).toBe("✱switch viewer folder ✗rename export import copy rcViewer");
+    expect(shown({ ...rc })).toBe("✱window viewer folder rename export import copy rcViewer");
+    // No project to move it into.
+    expect(shown({ ...rc, folderMissing: true, movable: "old" })).toBe("✗window ✱viewer ✗folder rename export import copy rcViewer");
+    expect(shown({ ...rc, foreign: true })).toBe("✱window viewer folder rename ✗export ✗import copy rcViewer");
+    const { options } = sessionOptions({ ...base, ...rc });
+    expect(options.find((o) => o.id === "import")!.detail).toBe("from a cco-session-export zip into a project you choose");
+    expect(options.find((o) => o.id === "window")!.detail).toBe("claude --resume");
+    expect(options.at(-1)).toMatchObject({ label: "Show it in Remote Control", disabled: undefined });
+    const hidden = sessionOptions({ ...base, ...rc, rcViewer: { runs: true, listed: false, inside: true } }).options.at(-1)!;
+    expect(hidden.disabled).toContain("ended range");
+  });
+
   it("names the selected action in the help line, and detaching for its own session", () => {
     expect(enterLabel({ ...base, paired: idle, state: "current" })).toBe("↵ detach…");
     expect(enterLabel({ ...base, paired: idle, state: "active" })).toBe("↵ switch");

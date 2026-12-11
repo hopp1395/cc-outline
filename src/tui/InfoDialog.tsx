@@ -138,6 +138,9 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
 };
 
+/** In every view of the Remote Control Viewer: a new session (also a click on the tab 9). */
+const RC_VIEWER_NEW_KEY: [string, string] = ["^N 9", "everywhere: start a new session"];
+
 /** The keys of the Remote Control Viewer's three columns. */
 const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["← →", "column: sessions / turns / chat"],
@@ -158,15 +161,18 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["c", "copy Markdown"],
   ["a A", "next / previous subagent"],
   ["o", "list images and screenshots"],
-  ["1 2 Tab", "Remote Control Viewer / settings"],
+  ["1 2 3 Tab", "Remote Control / sessions / settings"],
+  RC_VIEWER_NEW_KEY,
   ["click wheel", "select, focus a column / scroll"],
   ["F5 ^R", "reload"],
   ["r", "restart with the version installed"],
   ["i", "this info"],
   ["q", "quit"],
 ];
-/** The Remote Control Viewer's two views, in place of the six. */
-const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 2 Tab", "Remote Control Viewer / settings"];
+/** The Remote Control Viewer's three views, in place of the six. */
+const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 2 3 Tab", "Remote Control / sessions / settings"];
+/** In the Remote Control Viewer's Sessions, k and the row above the list show the session in its Remote Control view. */
+const RC_VIEWER_SESSIONS_K: [string, string] = ["k ↑ top", "show it in Remote Control (1)"];
 
 /** The keys a viewer of one session does not have. */
 const VIEWER_KEYS = new Set(["Tab → ⇧Tab ←", "p", "r"]);
@@ -232,8 +238,9 @@ export function InfoDialog({ layout, mode, cwd, path, gitRoot, oneSession = fals
       ? RC_VIEWER_INFO_KEYS
       : oneSession || rcViewer
         ? [
-            ...KEYS[mode].filter(([k]) => !VIEWER_KEYS.has(k)).map((k) => (k[0] === "1 – 6" ? (rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS) : k)),
+            ...KEYS[mode].filter(([k]) => !VIEWER_KEYS.has(k)).map((k) => (k[0] === "1 – 6" ? (rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS) : rcViewer && k[0] === "k ↑ top" ? RC_VIEWER_SESSIONS_K : k)),
             ...(oneSession && mode === "chat" ? [VIEWER_ALT_KEY, VIEWER_LOCK_KEY] : []),
+            ...(rcViewer ? [RC_VIEWER_NEW_KEY] : []),
           ]
         : KEYS[mode]
   ).filter(([k]) => editor || k !== "e");
