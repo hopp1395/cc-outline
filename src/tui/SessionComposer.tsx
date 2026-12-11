@@ -784,7 +784,7 @@ export function SessionComposer({
           <>
             <Text dimColor>Why? Claude reads it.</Text>
             <TextRows line={reason} room={room - 2} lead="› " caret={caret} />
-            {keys([["Enter", "deny"], ["^J", "new line"], ["Esc", "back"]])}
+            {keys([...(reason.text.trim() ? [["Enter", "deny"] as [string, string]] : []), ["^J", "new line"], ["Esc", "back"]])}
           </>
         ) : (
           <>
@@ -892,7 +892,8 @@ export function SessionComposer({
           ? keys([["Tab", "take"], ["Enter", "take and send"], ["↑↓", "choose"], ["Esc", "close the list"]])
           : focused
           ? keys([
-              ["Enter", sending ? "sending…" : working ? "send (Claude takes it in when it can)" : "send"],
+              // An empty line sends nothing.
+              ...(sending || line.text.trim() ? [["Enter", sending ? "sending…" : working ? "send (Claude takes it in when it can)" : "send"] as [string, string]] : []),
               ["^J", "new line"],
               ...escKeys,
               ["PgUp/Dn", "scroll"],

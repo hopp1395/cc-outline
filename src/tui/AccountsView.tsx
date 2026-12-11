@@ -353,7 +353,7 @@ export function AccountsView({ cwd, layout, visible, active, onTyping, onModal, 
           flash ??
           (trashOpen
             ? [
-                { text: "↑↓ account", priority: 4 },
+                ...(trash.length ? [{ text: "↑↓ account", priority: 4 }] : []),
                 ...(trashed
                   ? [
                       { text: "u restore", priority: 4 },
@@ -367,13 +367,12 @@ export function AccountsView({ cwd, layout, visible, active, onTyping, onModal, 
             : [
             { text: "↑↓ account", priority: 4 },
             { text: "PgUp/Dn scroll", priority: 1 },
-            ...markFooter(favorites.isMarked(account?.dir), markedCount),
+            ...markFooter(favorites.isMarked(account?.dir), markedCount, account !== undefined),
             ...filter.footer,
             ...(account ? [{ text: "↵ actions…", priority: 3 }] : entry?.kind === "add" ? [{ text: "↵ add an account…", priority: 3 }] : []),
             ...(account ? [{ text: "d delete", priority: 2 }] : []),
             { text: `s order: ${order}`, on: order !== "email", priority: 2 },
             { text: "T trash", priority: 2 },
-            { text: "0-6/tab view", priority: 1 },
           ])
         }
       />

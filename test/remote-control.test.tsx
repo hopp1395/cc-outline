@@ -160,10 +160,10 @@ describe("steer remote in the viewers", () => {
     const app = viewer();
     await until(() => app.frame().includes("lege die datei a.txt") && app.frame().includes("Tab write a prompt"));
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     // The prompt line is the last thing on the screen, below the chat.
     const rows = app.frame().split("\n");
-    expect(rows.findIndex((r) => r.includes("Enter send"))).toBeGreaterThan(rows.findIndex((r) => r.includes("lege die datei a.txt")));
+    expect(rows.findIndex((r) => r.includes("^J new line"))).toBeGreaterThan(rows.findIndex((r) => r.includes("lege die datei a.txt")));
     // Keys of the chat (q quits, t tools) are text here.
     await app.press("quit it");
     await until(() => app.frame().includes("› quit it"));
@@ -181,11 +181,11 @@ describe("steer remote in the viewers", () => {
     const app = viewer();
     await until(() => app.frame().includes("Tab write a prompt"));
     await app.press("i");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     await app.press("\u001b");
     await until(() => app.frame().includes("Tab write a prompt"));
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     app.unmount();
   });
 
@@ -199,7 +199,7 @@ describe("steer remote in the viewers", () => {
     await app.press("\t");
     await until(() => app.frame().includes("Tab write a prompt"));
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     app.unmount();
   });
 
@@ -223,7 +223,7 @@ describe("steer remote in the viewers", () => {
     expect(app.frame()).not.toContain("Tab write a prompt");
     await app.press("\t");
     await until(() => app.frame().includes("confirm quit"));
-    expect(app.frame()).not.toContain("Enter send");
+    expect(app.frame()).not.toContain("^J new line");
     app.unmount();
   });
 

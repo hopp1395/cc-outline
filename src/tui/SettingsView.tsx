@@ -27,7 +27,7 @@ import { currentStep, failureLines, outputTail, REOPEN_BY_HAND, stepText, usePro
 import { doubleClicks } from "./openKey.js";
 import { useFocused } from "./focus.js";
 import { haystack } from "../filter.js";
-import { bold, dim, EntryText, handleNavigation, List, LIST_WIDTHS, markFooter, markKeys, previewHeader, rule, Screen, Star, type Layout } from "./layout.js";
+import { bold, dim, EntryText, handleNavigation, List, LIST_WIDTHS, markFooter, markKeys, previewHeader, rule, Screen, Star, type FooterItem, type Layout } from "./layout.js";
 import { bodyHeightBelow, fitHeader, Preview } from "./Preview.js";
 import { useFavorites } from "./useFavorites.js";
 import { isReloadKey, useOnReload } from "./reload.js";
@@ -1769,15 +1769,30 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
     return { value: "", label: entryLabel(e) };
   };
 
-  const entryFooter = reset
+  // What Enter on a reset entry would do; nothing while there is nothing to reset (as `activate` decides).
+  const resetWorks =
+    reset?.id === "settings"
+      ? canReset
+      : reset?.id === "main"
+        ? different.length > 0
+        : reset?.id === "restart"
+          ? onRestart !== undefined
+          : reset?.id === "editor" || reset?.id === "doctor" || saved.length > 0;
+  const entryFooter: FooterItem[] = filter.none
+    ? []
+    : reset
     ? reset.id === "doctor"
-      ? repairs.length > 0
+      ? doctorBusy
+        ? []
+        : repairs.length > 0
         ? [
             { text: "↵ repair", priority: 4 },
             { text: "F5 check", priority: 3 },
           ]
         : [{ text: "↵ check", priority: 4 }]
-      : [{ text: "↵ reset", priority: 4 }]
+      : resetWorks
+        ? [{ text: "↵ reset", priority: 4 }]
+        : []
     : onUpdate
       ? [
           ...(canUpdate ? [{ text: "↵ update", priority: 4 }] : state.kind === "restart" ? [{ text: "↵ restart", priority: 4 }] : []),
@@ -1797,10 +1812,13 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
           ]
         : release
         ? [{ text: "F5 check", priority: 2 }]
-        : [
-            { text: row?.dialog ? "↵ choose…" : "↵ change", priority: 4 },
-            { text: "r default", priority: 3 },
-          ];
+        : row
+          ? [
+              // The last view besides Settings stays on: Enter leaves it.
+              ...(row.dialog ? [{ text: "↵ choose…", priority: 4 }] : isLastView(settings, row.key) ? [] : [{ text: "↵ change", priority: 4 }]),
+              ...(settings[row.key] === defaultSettings()[row.key] ? [] : [{ text: "r default", priority: 3 }]),
+            ]
+          : [];
   return (
     <>
       <Screen
@@ -1870,10 +1888,9 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
         footer={flash ?? [
           { text: "↑↓ setting", priority: 4 },
           ...entryFooter,
-          ...markFooter(favorites.isMarked(entryKey), marked),
+          ...markFooter(favorites.isMarked(entryKey), marked, !filter.none),
           ...filter.footer,
           ...(canReset ? [{ text: "R reset all", priority: 2 }] : []),
-          { text: isRcViewer() ? "1-3/tab view" : oneSession ? "1/6/tab view" : "1-6/tab view", priority: 1 },
         ]}
       />
       {confirmation && (

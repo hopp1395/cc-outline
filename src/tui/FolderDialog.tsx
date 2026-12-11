@@ -79,8 +79,13 @@ export function FolderDialog({
       <Text> </Text>
       <Text wrap="truncate">
         <Text color="yellow">Enter</Text> take it{"   "}
-        <Text color="yellow">Esc</Text> cancel{"   "}
-        <Text color="yellow">^U</Text> clear
+        <Text color="yellow">Esc</Text> cancel
+        {text !== "" && (
+          <>
+            {"   "}
+            <Text color="yellow">^U</Text> clear
+          </>
+        )}
       </Text>
     </Dialog>
   );

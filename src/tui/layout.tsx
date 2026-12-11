@@ -266,10 +266,13 @@ export function markKeys(input: string, key: Key): "toggle" | 1 | -1 | undefined
   return undefined;
 }
 
-/** Help-line items for marks: highlighted while the selected entry is marked. */
-export function markFooter(currentMarked: boolean, markedCount: number): FooterItem[] {
+/**
+ * Help-line items for marks: highlighted while the selected entry is marked;
+ * `␣ mark` only where the selected entry can be marked (`canMark`).
+ */
+export function markFooter(currentMarked: boolean, markedCount: number, canMark = true): FooterItem[] {
   return [
-    { text: "␣ mark", on: currentMarked },
+    ...(canMark || currentMarked ? [{ text: "␣ mark", on: currentMarked }] : []),
     ...(markedCount > 0 ? [{ text: "⇧↑↓ marked", priority: 2 }] : []),
   ];
 }
@@ -649,6 +652,8 @@ interface ScreenProps {
   preview: ReactNode;
   /** Key help: a plain message, or items of which switched-on options are highlighted. */
   footer: string | FooterItem[];
+  /** The keys are in a prompt line below, which types `i` and `q`: the help line leaves them out. */
+  typing?: boolean;
 }
 
 export interface FooterItem {
@@ -676,12 +681,13 @@ const lineWidth = (items: FooterItem[]) =>
  * When not everything fits, the lowest-priority items (rightmost first) are
  * dropped and `i` points to the full key list in the info dialog. Switched-on
  * options stay, since they also show state; if the line is still too long,
- * the terminal cuts it off.
+ * the terminal cuts it off. Without `fixed` (keys typed into a prompt line),
+ * `i` and `q` are left out.
  */
-export function fitFooter(items: FooterItem[], width: number): FooterItem[] {
-  const all = [...items, INFO_ITEM, QUIT_ITEM];
+export function fitFooter(items: FooterItem[], width: number, fixed = true): FooterItem[] {
+  const all = fixed ? [...items, INFO_ITEM, QUIT_ITEM] : items;
   if (lineWidth(all) <= width) return all;
-  const tail = [MORE_ITEM, QUIT_ITEM];
+  const tail = fixed ? [MORE_ITEM, QUIT_ITEM] : [];
   const dropOrder = items
     .map((item, index) => ({ index, item }))
     .filter(({ item }) => !item.on)
@@ -764,7 +770,7 @@ function withNotice(content: ReactNode, notice: string | undefined, width: numbe
   );
 }
 
-export function Screen({ layout, mode, status, list, preview, footer: viewFooter }: ScreenProps) {
+export function Screen({ layout, mode, status, list, preview, footer: viewFooter, typing = false }: ScreenProps) {
   const notice = useContext(ScreenNoticeContext);
   // The Remote Control Viewer's sessions column left of the view, with its own help line while it has the keys.
   const aside = useContext(ScreenAsideContext);
@@ -801,7 +807,7 @@ export function Screen({ layout, mode, status, list, preview, footer: viewFooter
   const help = focused
     ? typeof footer === "string"
       ? footer
-      : fitFooter([{ text: paneSwitchKey("left"), priority: 3 }, ...footer], layout.columns)
+      : fitFooter([{ text: paneSwitchKey("left"), priority: 3 }, ...footer], layout.columns, !typing)
     : `${paneSwitchKey("right")} focus cco`;
   return (
     <Box flexDirection="column" width={layout.columns} height={layout.rows}>

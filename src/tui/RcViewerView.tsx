@@ -678,25 +678,38 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const lockItem: FooterItem = { text: "Alt+l lock", on: promptLock, priority: 2 };
   // n has somewhere to go: a session waits, or one just finished.
   const attention = waiting > 0 || entries.some((e) => resting(e.state) && isFresh(e));
+  // u opens the menu only with the remote API on and a session selected.
+  const usageItems = badge && remoteApi && session ? [usageItem] : [];
   const sessionsFooter: FooterItem[] = [
     columnItem,
-    { text: "↑↓ session", priority: 4 },
-    { text: "↵ act on it", priority: 3 },
+    ...(entries.length > 0 ? [{ text: "↑↓ session", priority: 4 }] : []),
+    ...(entry ? [{ text: "↵ act on it", priority: 3 }] : []),
     ...(attention ? [{ text: "n next", priority: 4 }] : []),
     { text: "< > | width", priority: 1 },
-    ...(badge ? [usageItem] : []),
+    ...usageItems,
     lockItem,
     { text: "^N new session", priority: 2 },
-    { text: "1-3 view", priority: 1 },
-    { text: "^↑↓ turn", priority: 1 },
-    { text: "Alt↑↓ scroll", priority: 1 },
+    // The chat of the selected session, from here.
+    ...(session
+      ? [
+          { text: "^↑↓ turn", priority: 1 },
+          { text: "Alt↑↓ scroll", priority: 1 },
+        ]
+      : []),
   ];
   // The turns and the chat: the other lists' keys, last, so a narrow help line drops them first.
-  const navItems: FooterItem[] = [{ text: "⇧↑↓ session", priority: 1 }, { text: column === "chat" ? "^↑↓ turn" : "Alt↑↓ scroll", priority: 1 }];
+  const navItems: FooterItem[] = [
+    ...(entries.length > 1 ? [{ text: "⇧↑↓ session", priority: 1 }] : []),
+    { text: column === "chat" ? "^↑↓ turn" : "Alt↑↓ scroll", priority: 1 },
+  ];
+  // Typing in the prompt line, ← → n u type there: what still works from it (the line's own key line names Ctrl+↑↓ and the Alt letters).
+  const lead: FooterItem[] = typingInComposer
+    ? [lockItem, ...(entries.length > 1 ? [{ text: "⇧↑↓ session", priority: 1 }] : [])]
+    : [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...usageItems, lockItem, ...navItems];
 
   return (
     <ScreenAsideContext.Provider
-      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead: [columnItem, ...(attention ? [{ text: "n next", priority: 4 }] : []), ...(badge ? [usageItem] : []), lockItem, ...navItems] }}
+      value={{ node: list, width: aside, status, focused, footer: column === "sessions" ? sessionsFooter : undefined, lead }}
     >
       <Box flexDirection="column">
         <FocusContext.Provider value={focused && column !== "sessions" && !typingInComposer}>
