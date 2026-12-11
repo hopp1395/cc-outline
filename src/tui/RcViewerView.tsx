@@ -36,6 +36,7 @@ import { RenameDialog } from "./RenameDialog.js";
 import { projectName, resumeCommand, SessionMarker } from "./SessionsView.js";
 import { sessionHead, sessionTitle, tilde } from "./sessionHead.js";
 import { useAccountFlow } from "./useAccountFlow.js";
+import type { NewSessionFrom } from "./useNewSession.js";
 import { useSessionArchive } from "./useSessionArchive.js";
 import type { RunningSession } from "../transcript/trash.js";
 import { useTerminalTitle } from "./title.js";
@@ -85,6 +86,10 @@ interface Props {
   sessionsHides?: (s: SessionSummary, running: RunningSession | undefined) => string | undefined;
   /** The keys (`sessionKey`) of the sessions listed here, each time they change: Sessions' "Show it in Remote Control" asks them. */
   onListed?: (keys: ReadonlySet<string>) => void;
+  /** The folder and config folder of the session selected, each time it changes: where 9 and Ctrl+N propose a new session. */
+  onSelected?: (from: NewSessionFrom) => void;
+  /** The Enter dialog's "Start a new session in this folder": at once in that folder and account. */
+  onNewSession?: (from: NewSessionFrom & { dir: string }) => void;
 }
 
 /** The sessions of the accounts other than this one, among those found. */
@@ -120,7 +125,7 @@ function RcViewerMarker({ entry, fresh }: { entry: RcViewerEntry; fresh: boolean
  * (setting remote API), grouped by what they need (waiting, working, pending, idle, ended); beside them the selected session's
  * turns and the chat of the selected turn, live. `←` and `→` move the keys between the three columns.
  */
-export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent, onShowInSessions, sessionsHides, onListed }: Props) {
+export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent, onShowInSessions, sessionsHides, onListed, onSelected, onNewSession }: Props) {
   const focused = useFocused();
   const [column, setColumn] = useState<RcViewerColumn>("sessions");
   const accountState = useAccountState();
@@ -226,6 +231,11 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
 
   // The selected session's turns: a local one from its transcript, a remote one from claude.ai.
   const session = entry?.session;
+  // Where a new session starts by default (9, Ctrl+N): the selected one's folder and account; a remote one has none here.
+  const selectedDir = session && !session.remote ? session.cwd : undefined;
+  useEffect(() => {
+    onSelected?.({ dir: selectedDir, account: session?.remote ? undefined : session?.account });
+  }, [selectedDir, session?.account, session?.remote === undefined]);
   const local = useTranscript(session && !session.remote ? session.path : undefined);
   // A session of this machine connected to claude.ai (⇄): what it waits for is read there, and with steer remote on,
   // the prompt line sends there.
@@ -404,6 +414,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       foreign: s.account !== undefined,
       folder: tilde(dir),
       sessionsHidden: sessionsHides?.(s, e.running),
+      newSession: { remoteControl },
     });
     const lines = s.remote
       ? [truncate(sessionTitle(s), 56), "remote: it runs on another machine, read from claude.ai"]
@@ -438,6 +449,9 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
           () => notify("typed /remote-control: ⇄ shows once it is connected"),
           (err: Error) => notify(`not typed: ${err.message}`),
         );
+      case "new":
+        if (!s.remote && s.cwd) onNewSession?.({ dir: s.cwd, account: s.account });
+        return;
       case "window":
         return notify(resumeInNewWindow(s.id, s.cwd ?? process.cwd(), truncate(sessionTitle(s), 30), "new", s.account));
       case "viewer": {
@@ -550,8 +564,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       if (input === "e" && !key.ctrl) return openEditor();
       if (input === "<" || input === ">") return changeWidth((w, s) => stepFold(w, s, input === "<" ? -1 : 1));
       if (input === "|") return changeWidth((w, s) => toggleFold(w, s, before.current[column === "sessions" ? "sessions" : "turns"]));
-      // n: the next session that waits for the user, the one waiting longest first.
-      if (input === "n") {
+      // n: the next session that waits for the user, the one waiting longest first (Ctrl+N, a new session, is the app's).
+      if (input === "n" && !key.ctrl) {
         const next = nextWaiting(entries, index, isFresh);
         if (next === undefined) return notify("no session waits for you");
         select(next);
@@ -672,6 +686,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     { text: "< > | width", priority: 1 },
     ...(badge ? [usageItem] : []),
     lockItem,
+    { text: "^N new session", priority: 2 },
     { text: "1-3 view", priority: 1 },
     { text: "^↑↓ turn", priority: 1 },
     { text: "Alt↑↓ scroll", priority: 1 },

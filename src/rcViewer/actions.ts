@@ -16,6 +16,7 @@ import { resting, type RcViewerState } from "./state.js";
  * - `interrupt`: stop Claude, like Esc in its terminal.
  * - `steer`: make an idle session of this machine steerable here: `/remote-control` typed into its Claude Code.
  * - `window`: continue an ended session of this machine in a new Claude Code window.
+ * - `new`: start a new session in a new Claude Code window, in the folder and account of this one (a session of this machine).
  * - `viewer`/`viewer-front`: a session viewer of it, as in Sessions.
  * - `rename`: give it a new name, the same here, in its Claude Code and on claude.ai (`renamePlan`).
  * - `account`, `folder`, `export`, `import`: as in Sessions (`sessionTail`), for a session of this machine; the import asks
@@ -23,7 +24,7 @@ import { resting, type RcViewerState } from "./state.js";
  * - `copy`: copy the command that continues it, or a remote one's address.
  * - `sessions`: select it in the Remote Control Viewer's Sessions view (2).
  */
-export type RcViewerAction = "switch" | "answer" | "prompt" | "interrupt" | "steer" | "window" | "sessions" | TailAction;
+export type RcViewerAction = "switch" | "answer" | "prompt" | "interrupt" | "steer" | "window" | "new" | "sessions" | TailAction;
 
 /** Where the selected session stands, as far as the Remote Control Viewer's Enter dialog cares. */
 export interface RcViewerSituation {
@@ -66,6 +67,8 @@ export interface RcViewerSituation {
   folder?: string;
   /** Why the Sessions view (2) does not list it (its filter, accounts or range); undefined when it does. */
   sessionsHidden?: string;
+  /** A new session in its folder starts with `--remote-control` (setting remoteControl); without it, `new` is not offered. */
+  newSession?: { remoteControl: boolean };
 }
 
 const NO_TERMINAL = "no Windows Terminal, WezTerm or tmux";
@@ -128,6 +131,13 @@ export function rcViewerOptions(s: RcViewerSituation): { options: ChoiceOption<R
       });
     preferred = resting(s.state) ? ["prompt", "switch"] : answers || answersHere ? ["answer", "switch"] : ["switch", "prompt"];
   }
+  if (s.newSession)
+    options.push({
+      id: "new",
+      label: "Start a new session in this folder",
+      detail: `${s.folder ? `${s.folder}, ` : ""}in a new Claude Code window${s.newSession.remoteControl ? ", connected to claude.ai" : ""}`,
+      disabled: s.folderMissing ? "its folder is gone" : undefined,
+    });
   options.push(
     ...sessionTail({
       accounts: s.accounts,

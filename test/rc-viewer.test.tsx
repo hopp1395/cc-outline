@@ -411,12 +411,13 @@ describe("the Remote Control Viewer's three columns", () => {
     await until(() => view.frame().includes("Answer of b."));
     expect(view.frame()).toContain("2 Sessions");
     expect(view.frame()).toContain("3 Settings");
-    // Enter on the newest: its dialog ends with Sessions' options and "Show it in Sessions" (8).
+    // Enter on the newest: its dialog ends with Sessions' options and "Show it in Sessions" (9), after "Start a new session in this folder".
     await view.press("\r");
     await until(() => view.frame().includes("Show it in Sessions"));
     expect(view.frame()).toContain("Open its folder");
     expect(view.frame()).toContain("Import sessions…");
-    await view.press("8");
+    expect(view.frame()).toContain("Start a new session in this folder");
+    await view.press("9");
     // Sessions, of every project, with it selected and its preview beside it.
     await until(() => view.frame().includes("⊞ Remote Control") && view.frame().includes("Changed files"));
     expect(view.frame()).toContain("2 sessions · all");

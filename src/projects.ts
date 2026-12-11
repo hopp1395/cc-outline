@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { claudeDir } from "./transcript/locate.js";
+import { join, resolve } from "node:path";
+import { claudeDir, inClaudeDir } from "./transcript/locate.js";
 
 /** How much of a transcript's start is read for its folder: the first entries name it. */
 const HEAD_BYTES = 64 * 1024;
@@ -33,6 +33,24 @@ function cwdOf(file: string): string | undefined {
  * transcript names its folder (`~/.claude/projects/<slug>` cannot be turned back into it). For choosing where imported sessions go.
  */
 export function knownProjectFolders(): string[] {
+  return projectFolderTimes().map((f) => f.cwd);
+}
+
+const samePath = (a: string, b: string) => (process.platform === "win32" ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+
+/**
+ * The project folders of the sessions of every config folder in `configDirs` that still exist, the one worked in last first, each
+ * once: where a new session can start (the Remote Control Viewer's 9 and Ctrl+N).
+ */
+export function recentProjectFolders(configDirs: string[]): string[] {
+  const all = configDirs.flatMap((dir) => inClaudeDir(dir, projectFolderTimes)).sort((a, b) => b.at - a.at);
+  const folders: string[] = [];
+  for (const { cwd } of all) if (!folders.some((f) => samePath(f, cwd))) folders.push(cwd);
+  return folders;
+}
+
+/** `knownProjectFolders` with the time of each one's newest transcript (epoch ms). */
+function projectFolderTimes(): { cwd: string; at: number }[] {
   const root = join(claudeDir(), "projects");
   let slugs: string[];
   try {
@@ -56,5 +74,5 @@ export function knownProjectFolders(): string[] {
     const cwd = newest && cwdOf(newest.file);
     if (cwd && newest && existsSync(cwd)) found.push({ cwd, at: newest.at });
   }
-  return found.sort((a, b) => b.at - a.at).map((f) => f.cwd);
+  return found.sort((a, b) => b.at - a.at);
 }

@@ -15,7 +15,8 @@ import { InfoDialog, type InfoPage } from "./InfoDialog.js";
 import { RcViewerView } from "./RcViewerView.js";
 import { readRcViewerRequest, type RcViewerSelect } from "../rcViewer/registry.js";
 import { reopenRcViewer } from "../open.js";
-import { AccountAvatarContext, AccountBadgeContext, DevContext, RC_VIEWER_TABS, rcViewerLayout, layoutOf, ScreenNoticeContext, tabAt, TabSetContext, type Mode } from "./layout.js";
+import { AccountAvatarContext, AccountBadgeContext, DevContext, RC_VIEWER_TABS, rcViewerLayout, layoutOf, ScreenNoticeContext, tabActionAt, tabAt, TabSetContext, type Mode } from "./layout.js";
+import { NewSessionHost, type NewSessionFrom } from "./useNewSession.js";
 import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MouseContext, parseMouse, useMouseReporting } from "./mouse.js";
 import { COPIED_MS, CopySelectionContext } from "./Preview.js";
@@ -41,6 +42,8 @@ export function restartLines(root: string, unsent: number): string[] {
 
 /** The Remote Control Viewer's views: its three columns (in the chat's place), the sessions of every project and its own settings. */
 const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "sessions", "3": "settings" };
+/** The key of the tab that starts a new session (a dialog over the view shown, as Ctrl+N). */
+const RC_VIEWER_NEW_SESSION_KEY = RC_VIEWER_TABS.find((t) => t.action === "new-session")!.key;
 /** Tab goes through them in this order. */
 const RC_VIEWER_ORDER: Mode[] = ["chat", "sessions", "settings"];
 /** The views whose list width `<` `>` `|` change here (the Remote Control view's columns take them themselves). */
@@ -98,7 +101,13 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   // r and Reset: restart: asked first like q, and always while a prompt line has a draft not sent (the count when asked).
   const [restartAsked, setRestartAsked] = useState<number>();
   const unsent = useRef<UnsentDrafts>({}).current;
-  const blocked = infoOpen || quitAsked || restartAsked !== undefined || devOpen || progress.host.open;
+  // 9, a click on its tab, Ctrl+N and the Enter dialog's option: a new session, from the folder and account of the session
+  // selected in the Remote Control view (reported by it); once started, that view selects it.
+  const [newSession, setNewSession] = useState<NewSessionFrom & { at: number; direct?: boolean }>();
+  const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const selected = useRef<NewSessionFrom>({});
+  const askNewSession = () => setNewSession({ ...selected.current, at: Date.now() });
+  const blocked = infoOpen || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen;
   const mouseFor = (m: Mode) => mouse && mode === m && !blocked && !modal;
   const quit = () => (confirmQuit ? setQuitAsked(true) : exit());
   // The restart: says so for a moment, then a new one starts in this window with the CLI on disk now, once this one has exited.
@@ -191,7 +200,9 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   };
 
   useInput((input, key) => {
-    if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open) return;
+    // Ctrl+N from every view, also while a prompt line or a filter has the keys; not while a dialog is open.
+    if (key.ctrl && input === "n" && !modal && !blocked) return askNewSession();
+    if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen) return;
     if (infoOpen) {
       if (input === "i" || key.escape) setInfoOpen(false);
       else if (input === "q") quit();
@@ -203,6 +214,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
       const click = parseMouse(input).find((e) => e.kind === "click" && e.y === 0);
       const view = click && tabAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS);
       if (view && view !== mode) setMode(view);
+      else if (click && tabActionAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS) === "new-session") askNewSession();
       return;
     }
     if (mode === "chat" && claimed && (key.tab || input === "i")) return;
@@ -212,6 +224,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
       setInfoOpen(true);
     } else if (key.tab) setMode((m) => RC_VIEWER_ORDER[(RC_VIEWER_ORDER.indexOf(m) + (key.shift ? RC_VIEWER_ORDER.length - 1 : 1)) % RC_VIEWER_ORDER.length]!);
     else if (RC_VIEWER_VIEW_KEYS[input]) setMode(RC_VIEWER_VIEW_KEYS[input]);
+    else if (input === RC_VIEWER_NEW_SESSION_KEY) askNewSession();
     // r restarts like Reset's entry (Settings keeps r for back to the default); Ctrl+R reloads.
     else if (input === "r" && !key.ctrl && mode !== "settings") restart();
     // The Remote Control Viewer's columns take ← → < > | themselves; Sessions and Settings have one list each.
@@ -246,6 +259,10 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
               onShowInSessions={showInSessions}
               sessionsHides={sessionsHides}
               onListed={setRcListed}
+              onSelected={(from) => {
+                selected.current = from;
+              }}
+              onNewSession={(from) => setNewSession({ ...from, at: Date.now(), direct: true })}
             />
           </MouseContext.Provider>
           </ReloadContext.Provider>
@@ -288,6 +305,16 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
           />
         )}
         {devOpen && <DevSwitchDialog layout={dialogLayout} root={packageRoot()} onClose={() => setDevOpen(false)} />}
+        <NewSessionHost
+          layout={dialogLayout}
+          notify={notify}
+          request={newSession}
+          onOpen={setNewSessionOpen}
+          onStarted={(id, configDir) => {
+            setRequest({ id, configDir, at: Date.now() });
+            setMode("chat");
+          }}
+        />
         {progress.dialog}
       </Box>
     </DevContext.Provider>
