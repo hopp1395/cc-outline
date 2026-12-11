@@ -371,7 +371,8 @@ export const isSessionViewerKey = (key: string): key is SessionViewerKey => (SES
 
 /**
  * The settings the Remote Control Viewer (`cco rc-viewer`) keeps for itself: how its chat looks and how it is used, like a viewer of
- * one session, its two list widths and how far back it lists ended sessions. It has no compact view: three columns need the width.
+ * one session, its two list widths, how far back it lists ended sessions, and what its Sessions view lists and how. It has no
+ * compact view: three columns need the width.
  */
 export const RC_VIEWER_KEYS = [
   "showTools",
@@ -382,6 +383,13 @@ export const RC_VIEWER_KEYS = [
   "rcViewerSessionsWidth",
   "rcViewerTurnsWidth",
   "rcViewerRange",
+  "sessionsFolders",
+  "sessionsAccounts",
+  "sessionsBackground",
+  "sessionsRemote",
+  "sessionsRange",
+  "sessionsListWidth",
+  "pinnedSessions",
   "settingsListWidth",
   "mouse",
   "marquee",
@@ -415,9 +423,25 @@ export const isRcViewer = () => ownKind === "rcViewer";
 /** Whether `key` is one this process keeps for itself (all of them for the project's viewer). */
 export const isOwnKey = (key: string): boolean => (ownKind === "rcViewer" ? isRcViewerKey(key) : ownKind === "session" ? isSessionViewerKey(key) : true);
 
+/** The views of the Remote Control Viewer: its three columns (in the chat's place), Sessions and its own settings. */
+export const RC_VIEWER_VIEWS: readonly Mode[] = ["chat", "sessions", "settings"];
+
+/**
+ * Where the Remote Control Viewer's own settings start out apart from the project's viewer's values: it belongs to no project, so
+ * its Sessions view lists every project's.
+ */
+export const RC_VIEWER_DEFAULTS: Partial<Settings> = { sessionsFolders: "all" };
+
+/** The defaults of this process: the Remote Control Viewer's own over `DEFAULT_SETTINGS` (for `r`, Reset and "(default)"). */
+export function defaultSettings(): Settings {
+  return ownKind === "rcViewer" ? { ...DEFAULT_SETTINGS, ...RC_VIEWER_DEFAULTS } : DEFAULT_SETTINGS;
+}
+
 /** Whether `mode` is shown in the tab bar and reachable by its key. */
 export function isViewShown(settings: Settings, mode: Mode): boolean {
-  if (ownKind && !SESSION_VIEWS.includes(mode)) return false;
+  if (ownKind && !(ownKind === "rcViewer" ? RC_VIEWER_VIEWS : SESSION_VIEWS).includes(mode)) return false;
+  // The Remote Control Viewer's tabs are its own: the project's viewer's view settings do not hide them.
+  if (ownKind === "rcViewer") return true;
   if (mode === "accounts") return settings.viewAccounts;
   return mode === "settings" || settings[VIEW_SETTINGS[mode]] === true;
 }
@@ -554,11 +578,19 @@ export const sessionViewerPart = (settings: Partial<Settings>): Partial<Settings
 /** The Remote Control Viewer's keys out of `settings`. */
 export const rcViewerPart = (settings: Partial<Settings>): Partial<Settings> => ownPart("rcViewer", settings);
 
-/** The settings `kind` keeps for itself as they apply, over `main` for the rest; undefined while its file does not exist. */
+/** What `kind`'s own file starts with: the project's viewer's values, the Remote Control Viewer's own defaults over them. */
+const ownStart = (kind: OwnSettings, main: Settings): Partial<Settings> => ({ ...ownPart(kind, main), ...(kind === "rcViewer" ? RC_VIEWER_DEFAULTS : {}) });
+
+/**
+ * The settings `kind` keeps for itself as they apply, over `main` for the rest; undefined while its file does not exist. A key of
+ * its own that its file does not hold (one a newer version added, like the Remote Control Viewer's Sessions settings) starts as
+ * the file would have: with the project's viewer's value.
+ */
 function readOwnSettings(kind: OwnSettings, main: Settings): Settings | undefined {
   const stored = readJson<Partial<Record<keyof Settings, unknown>>>(ownFileOf(kind));
   if (stored === undefined) return undefined;
-  return { ...main, ...ownPart(kind, validated(stored)) };
+  const held = Object.fromEntries(Object.entries(ownPart(kind, validated({ ...stored }))).filter(([key]) => key in stored));
+  return { ...main, ...ownStart(kind, main), ...held };
 }
 
 /**
@@ -583,8 +615,9 @@ export function readSettings(): Settings {
   if (!ownKind) return main;
   const own = readOwnSettings(ownKind, main);
   if (own) return own;
-  writeJson(ownFileOf(ownKind), ownPart(ownKind, main));
-  return main;
+  const start = ownStart(ownKind, main);
+  writeJson(ownFileOf(ownKind), start);
+  return { ...main, ...start };
 }
 
 const listeners = new Set<() => void>();
@@ -633,6 +666,6 @@ export function updateSettings(changes: Partial<Settings>): void {
  */
 export function resetSessionViewerSettings(from: "defaults" | "main"): void {
   const kind = ownKind ?? "session";
-  writeOwnSettings(kind, from === "main" ? readMainSettings() : DEFAULT_SETTINGS);
+  writeOwnSettings(kind, from === "main" ? ownStart(kind, readMainSettings()) : { ...DEFAULT_SETTINGS, ...(kind === "rcViewer" ? RC_VIEWER_DEFAULTS : {}) });
   for (const listener of listeners) listener();
 }

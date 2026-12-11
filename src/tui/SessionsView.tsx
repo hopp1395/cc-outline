@@ -26,13 +26,10 @@ import { useBlinkOff } from "./blink.js";
 import { useMouse } from "./mouse.js";
 import { attachCommand, detectTerminal, focusSessionViewer, openInDefaultApp, openRcViewer, openSessionViewer, resumeInNewWindow, resumeShellCommand, viewerCommand, type ViewerTarget } from "../open.js";
 import { viewersOf, viewerWindow } from "../sessionViewers.js";
-import { downloadsDir, EXPORT_NAME, exportSessions, freeName, importArchive, importSummary, newestExport, readExportOptions, saveExportOptions, type ExportProgress, type ExportResult } from "../export/archive.js";
 import { moveSession } from "../export/move.js";
-import { EXPORT_FORMATS, type ExportOptions } from "../export/session.js";
-import { ExportDialog } from "./ExportDialog.js";
-import { ImportDialog } from "./ImportDialog.js";
-import { useProgress, useProgressOpen, type Progress } from "./ProgressDialog.js";
-import { rangeStart, updateSettings, type Placement } from "../settings.js";
+import { useProgressOpen } from "./ProgressDialog.js";
+import { rangeStart, rcViewerCutoff, updateSettings, type Placement, type Settings } from "../settings.js";
+import { useSessionArchive } from "./useSessionArchive.js";
 import { filterIsSet, filterSettings, passesFilter, sessionFilter, type SessionFilter } from "../sessionFilter.js";
 import { filterAccounts, SessionFilterDialog } from "./SessionFilterDialog.js";
 import { focusClaudePane, prepareConsoleInput, resumeHereMethod, resumeInClaude, resumeSlashCommand, switchToSession, typesIntoConsole, type ConsoleTyper } from "../switchSession.js";
@@ -119,6 +116,36 @@ interface Props {
   onDetach?: () => void;
   /** /cco:account: asks which account to continue the active session in (`query` may name it); once per `at`. */
   accountRequest?: { at: number; query?: string };
+  /** The Remote Control Viewer's Sessions view (2): it belongs to no project and no Claude Code (`SessionsInRcViewer`). */
+  rcViewer?: SessionsInRcViewer;
+}
+
+/**
+ * What the Sessions view of the Remote Control Viewer needs from it. Its marks and positions are kept for all projects, its import
+ * asks for the project, and `k`, the row above the list and the dialog's last option select the session in its Remote Control view.
+ */
+export interface SessionsInRcViewer {
+  /** Selects `s` in the Remote Control view (1), or shows that view when `s` is undefined. */
+  show: (s?: SessionSummary) => void;
+  /** The keys (`sessionKey`) of the sessions the Remote Control view lists. */
+  listed: ReadonlySet<string>;
+  /** A session to select (by `sessionKey`), once per `at`: as soon as the list has it. */
+  select?: { key: string; at: number };
+}
+
+export { exportProgress } from "./useSessionArchive.js";
+
+/**
+ * Why the Sessions view does not list `s`, as the Remote Control view's "Show it in Sessions" says; undefined when it does. Its filter
+ * (`a`: folders, accounts, background and remote sessions) and its range (Settings) decide, as in the view.
+ */
+export function sessionsListHides(s: SessionSummary, settings: Settings, own: string, others: string[], cwd: string, running?: RunningSession): string | undefined {
+  const filter = sessionFilter(settings, own, others);
+  if (!passesFilter(s, filter, own, cwd, backgroundOf(s, running))) return "the filter of Sessions (a) hides it";
+  const since = rangeStart(settings.sessionsRange);
+  const at = lastActive(s);
+  if (since !== undefined && at && Date.parse(at) < since && !running) return "it is older than the range of Sessions (Settings)";
+  return undefined;
 }
 
 export { PAIR_TIMEOUT_MS, pairingProgress } from "./useAccountFlow.js";
@@ -488,9 +515,9 @@ function useRcViewerRuns(visible: boolean): RcViewerInfo | undefined {
   return rcViewer;
 }
 
-/** What the Remote Control Viewer's row above the list says: its name, and how many sessions wait for the user. */
-export function rcViewerRowLabel(waiting: number): string {
-  return `⊞ Remote Control Viewer${waiting > 0 ? ` · ⚠${waiting} waiting` : ""}`;
+/** What the Remote Control Viewer's row above the list says: its name (`inside` it, its Remote Control view's), and how many sessions wait for the user. */
+export function rcViewerRowLabel(waiting: number, inside = false): string {
+  return `⊞ ${inside ? "Remote Control" : "Remote Control Viewer"}${waiting > 0 ? ` · ⚠${waiting} waiting` : ""}`;
 }
 
 /**
@@ -542,25 +569,7 @@ function ImportRow() {
   return <Text>{centredBadge("⤓ import sessions…", columnWidthOf(area))}</Text>;
 }
 
-/** The export's progress dialog: the step of the session being exported; the archive, or why it failed. */
-export function exportProgress(count: number, state: { progress?: ExportProgress; title?: string } | { result: ExportResult } | { error: Error }): Progress {
-  const title = `Export ${plural(count, "session")}`;
-  if ("result" in state)
-    return { title, status: "done", text: `Exported ${plural(state.result.sessions, "session")}`, lines: [basename(state.result.file), `in ${tilde(dirname(state.result.file))}`] };
-  if ("error" in state) return { title, status: "failed", text: "Nothing was written", lines: [state.error.message] };
-  const { progress: p, title: session } = state;
-  if (!p) return { title, status: "running", text: "Exporting" };
-  const steps: string[] = ["reading", ...EXPORT_FORMATS];
-  return {
-    title,
-    status: "running",
-    text: "Exporting",
-    step: { label: p.step, at: steps.indexOf(p.step) + 1, of: steps.length },
-    detail: p.sessions > 1 ? `session ${p.session} of ${p.sessions}${session ? `: ${session}` : ""}` : session,
-  };
-}
-
-export function SessionsView({ cwd, activePath, layout, visible, active, onModal, onTyping, onPair, paired, onPairStarted, onDetach, accountRequest }: Props) {
+export function SessionsView({ cwd, activePath, layout, visible, active, onModal, onTyping, onPair, paired, onPairStarted, onDetach, accountRequest, rcViewer: host }: Props) {
   const { listWidth, previewWidth, bodyHeight, headerHeight = bodyHeight, listHeight = bodyHeight } = layout;
   const focused = useFocused();
   const [isDoubleClick] = useState(() => doubleClicks());
@@ -674,11 +683,18 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
   const [choice, setChoice] = useState<Choice>();
   // The session being renamed, while its dialog is open.
   const [renaming, setRenaming] = useState<SessionSummary>();
-  // Export (Enter): the sessions to export, while the form is open; import: its dialog; then the run of either.
-  const [exporting, setExporting] = useState<{ sessions: SessionSummary[]; opts: ExportOptions; lines: string[] }>();
-  // The archive the import dialog proposes ("" for none), while it is open.
-  const [importFrom, setImportFrom] = useState<string>();
-  const [run, setRun] = useState<Progress>();
+  // Export (Enter) and import, with their dialogs; the Remote Control Viewer's import asks which project the sessions go to.
+  const archive = useSessionArchive({
+    layout,
+    viewerCwd: cwd,
+    into: host ? undefined : cwd,
+    notify: (message) => notify(message),
+    onImported: (result) => {
+      // Written just now, the imported sessions are the newest: the first of them is selected.
+      if (result.imported[0]) setSelectedId(result.imported[0].id);
+      refresh();
+    },
+  });
   // Continuing in another account, and the wait for a Claude Code the viewer started to attach to.
   const flow = useAccountFlow({
     layout,
@@ -699,16 +715,17 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
   });
   const dialogOpen =
     attachmentsOpen ||
-    remoteCtl.open || confirmation !== undefined || choice !== undefined || renaming !== undefined || exporting !== undefined || importFrom !== undefined || run !== undefined || flow.open || progressOpen || filterOpen;
+    remoteCtl.open || confirmation !== undefined || choice !== undefined || renaming !== undefined || archive.open || flow.open || progressOpen || filterOpen;
   // Selection and each session's scroll position survive switching sessions and restarting the viewer.
-  const positions = usePositions(cwd, "sessions");
+  // The Remote Control Viewer's are kept for all projects: it belongs to none.
+  const positions = usePositions(cwd, host ? "rcViewerSessions" : "sessions");
   // Selected by id, so the selection stays when sessions are added; none yet means the newest.
   const [selectedId, setSelectedId] = useState<string | undefined>(positions.selected);
   const storedId = useRef(positions.selected);
   const restoredShown = useRef(false);
   const [trashSelectedId, setTrashSelectedId] = useState<string>();
   const [flash, setFlash] = useState<string>();
-  const favorites = useFavorites(cwd, "sessions");
+  const favorites = useFavorites(cwd, host ? "rcViewerSessions" : "sessions");
   // Sessions continued in another account or from one, per account and project folder; read again with each scan.
   const transfers = useMemo(() => new Map<string, Record<string, Transfer>>(), [sessions]);
   const transferOf = (s: SessionSummary): Transfer | undefined => {
@@ -894,23 +911,26 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
     const own = paired && [...running.values()].find((r) => r.pid === paired.claudePid);
     const state: SessionSituation["state"] = paired && isActive(s) ? "current" : claude ? "active" : "inactive";
     const folderMissing = state === "inactive" && !existsSync(dir);
+    const otherFolder = projectSlug(dir) === projectSlug(cwd) ? undefined : truncate(basename(dir), 20);
     const situation: SessionSituation = {
       rename: renamePlan(renameSituationOf(s)),
       paired: paired && { empty: paired.empty, activity: own ? own.activity : undefined, method: resumeHereMethod() },
       state,
       attachBlocked: !onPair ? "this viewer cannot attach" : claude && runningViewer(dir, claude.pid) ? "it has a viewer of its own" : undefined,
       // /resume finds only the sessions of the project folder its Claude Code runs in, this viewer's.
-      otherFolder: projectSlug(dir) === projectSlug(cwd) ? undefined : truncate(basename(dir), 20),
+      otherFolder,
       folderMissing,
-      movable: folderMissing && s.cwd && projectSlug(s.cwd) !== projectSlug(cwd) ? truncate(basename(s.cwd), 20) : undefined,
-      here: truncate(basename(cwd), 20),
+      // The Remote Control Viewer has no project to move it into, nor one to import into: its import asks.
+      movable: !host && folderMissing && s.cwd && projectSlug(s.cwd) !== projectSlug(cwd) ? truncate(basename(s.cwd), 20) : undefined,
+      here: host ? undefined : truncate(basename(cwd), 20),
+      unpairable: host !== undefined,
       marked: markedCount,
       accounts: others.map((a) => a.email),
       account: accountState.accounts.length >= 2 ? accountOf(s)?.email : undefined,
       foreign: s.account !== undefined,
       terminal: detectTerminal() !== undefined,
       viewers: viewersFor(s).length,
-      rcViewer: { runs: rcViewer !== undefined, listed: rcViewerLists(s) },
+      rcViewer: { runs: host !== undefined || rcViewer !== undefined, listed: rcViewerLists(s), inside: host !== undefined },
       folder: tilde(dir),
       // A session the Claude Code daemon runs is attached to, not resumed.
       command: attachCommand(claude) ?? resumeCommand(s),
@@ -975,7 +995,7 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
       ...viewerOptions(watching, detectTerminal() !== undefined, { control: remoteControl }),
       { id: "rename", label: "Rename it", detail: plan.detail, disabled: plan.disabled },
       { id: "copy", label: "Copy its address", detail: remoteUrl(s.id) },
-      rcViewerOption({ runs: rcViewer !== undefined, listed: true }, detectTerminal() !== undefined),
+      rcViewerOption({ runs: host !== undefined || rcViewer !== undefined, listed: rcViewerLists(s), inside: host !== undefined }, detectTerminal() !== undefined),
     ];
     setChoice({
       title: "What to do with this session?",
@@ -1043,8 +1063,12 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
         );
     }
   };
-  /** Whether the Remote Control Viewer lists `s`: it runs, or was active today; a remote one while claude.ai lists it. */
+  /**
+   * Whether the Remote Control Viewer lists `s`: it runs, or was active today; a remote one while claude.ai lists it. Its own Sessions
+   * view asks its Remote Control view, whose range is a setting.
+   */
   const rcViewerLists = (s: SessionSummary) => {
+    if (host) return host.listed.has(sessionKey(s));
     if (s.remote || running.has(sessionKey(s))) return true;
     const at = lastActive(s);
     return at !== undefined && Date.parse(at) >= rangeStart("today")!;
@@ -1054,6 +1078,7 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
    * terminal to open it in, copies `cco rc-viewer`.
    */
   const openRcViewerFor = (s?: SessionSummary) => {
+    if (host) return host.show(s);
     const select: RcViewerSelect | undefined = !s ? undefined : s.remote ? { id: s.id, remote: true } : { id: s.id, configDir: s.account ?? claudeDir() };
     const opened = openRcViewer(runningRcViewer(), select);
     if (opened) return notify(opened);
@@ -1117,16 +1142,6 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
       (err: Error) => notify(`copy failed: ${err.message}`),
     );
   };
-
-  useProgress(
-    run && {
-      ...run,
-      onClose: () => {
-        setRun(undefined);
-        run.onClose?.();
-      },
-    },
-  );
 
   const askDelete = (s: SessionSummary) => {
     const blocker = deleteBlocker(s.id, activeId, runningSessionIds());
@@ -1195,9 +1210,14 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
     // Only this account's sessions: another account's are not exported from here.
     const marked = (sessions ?? []).filter((m) => !m.account && !m.remote && favorites.isMarked(m.id));
     const targets = marked.length ? marked : [s];
-    setExporting({ sessions: targets, opts: readExportOptions(), lines: exportLines(targets) });
+    const one = targets.length === 1 ? targets[0] : undefined;
+    archive.askExport(
+      targets,
+      one ? headFor(one) : [countHead(targets.length, "marked session", folderText)],
+      targets.some((t) => isActive(t) || running.has(sessionKey(t))) ? "A running session is exported as it stands now." : undefined,
+    );
   };
-  const askImport = () => setImportFrom(newestExport() ?? "");
+  const askImport = () => archive.askImport();
   /** Asks, then moves a session whose folder is gone into this project folder. */
   const askMove = (s: SessionSummary) =>
     setConfirmation({
@@ -1221,53 +1241,19 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
     // Read now: the view may have just been shown, before its first look at the running sessions.
     flow.askAccount(s, runningSessions().get(s.id), situationOf(s).dir, accountRequest.query);
   }, [accountRequest, sessions, progress, dialogOpen]);
-
-  const exportLines = (targets: SessionSummary[]) => {
-    const file = freeName(downloadsDir(), EXPORT_NAME);
-    const dir = tilde(dirname(file));
-    const one = targets.length === 1 ? targets[0] : undefined;
-    return [
-      ...(one ? headFor(one) : [countHead(targets.length, "marked session", folderText)]),
-      "",
-      `to ${basename(file)}`,
-      // The end of the folder's path names it best.
-      dir.length > 53 ? `in …${dir.slice(-52)}` : `in ${dir}`,
-    ];
-  };
-  const runExport = (targets: SessionSummary[], opts: ExportOptions) => {
-    saveExportOptions(opts);
-    setExporting(undefined);
-    const count = targets.length;
-    setRun(exportProgress(count, {}));
-    exportSessions(targets, opts, {
-      viewerCwd: cwd,
-      onProgress: (p) => setRun(exportProgress(count, { progress: p, title: truncate(sessionTitle(targets[p.session - 1]!), 40) })),
-    }).then(
-      (result) => setRun(exportProgress(count, { result })),
-      (error: Error) => setRun(exportProgress(count, { error })),
-    );
-  };
-  const runImport = (file: string) => {
-    setImportFrom(undefined);
-    setRun({ title: "Import", status: "running", text: "Importing", detail: tilde(file) });
-    // A moment for the dialog to show; the import itself runs at once.
-    setTimeout(() => {
-      try {
-        const result = importArchive(file, cwd);
-        const lines = [
-          ...result.imported.map((s) => `  ✓ ${s.title}${s.from ? ` (new id ${s.id.slice(0, 8)})` : ""}`),
-          ...result.skipped.map((s) => `  – ${s.title}: ${s.reason}`),
-        ].slice(0, 8);
-        const summary = importSummary(result);
-        setRun({ title: "Import", status: "done", text: summary[0]!.toUpperCase() + summary.slice(1), lines });
-        // Written just now, the imported sessions are the newest: the first of them is selected.
-        if (result.imported[0]) setSelectedId(result.imported[0].id);
-        refresh();
-      } catch (err) {
-        setRun({ title: "Import", status: "failed", text: "Nothing was imported", lines: [(err as Error).message] });
-      }
-    }, 50);
-  };
+  // The Remote Control Viewer's "Show it in Sessions": that session, once the scan has found it (or has finished without it).
+  const handledSelect = useRef<number>(undefined);
+  useEffect(() => {
+    const wanted = host?.select;
+    if (!wanted || handledSelect.current === wanted.at || !sessions) return;
+    const found = sessions.some((s) => sessionKey(s) === wanted.key);
+    if (!found && progress) return;
+    handledSelect.current = wanted.at;
+    if (!found) return notify("Sessions does not list it: its filter (a) or range hides it");
+    setTrashOpen(false);
+    setRcViewerSelected(false);
+    setSelectedId(wanted.key);
+  }, [host?.select, sessions, progress]);
 
   // The selection is in the list's top row: ↑ goes on to the Remote Control Viewer's row above it.
   const atListTop = filter.pinned ? filter.pinned.row === 0 : screenOrder(list.length, filter.shown, true)[0] === index;
@@ -1277,11 +1263,12 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
       if (filter.handleKey(input, key)) return;
       if (input === "T") return toggleTrash(!trashOpen);
       if (input === "a") return setFilterOpen(true);
-      // k: the Remote Control Viewer, a window that watches every session (cco rc-viewer); the one that runs comes to the front.
-      if (input === "k" && !trashOpen) return openRcViewerFor();
+      // k: the Remote Control Viewer, a window that watches every session (cco rc-viewer); the one that runs comes to the front. In
+      // the Remote Control Viewer's own Sessions: its Remote Control view, with the selected session.
+      if (input === "k" && !trashOpen) return openRcViewerFor(host ? session : undefined);
       // The Remote Control Viewer's row above the list: ↑ from the list's top row reaches it, ↓ goes back, Enter opens the Remote Control Viewer.
       if (!trashOpen && rcViewerSelected) {
-        if (key.return) return openRcViewerFor();
+        if (key.return) return openRcViewerFor(host ? session : undefined);
         if (key.downArrow && !key.shift && !key.meta) return setRcViewerSelected(false);
         if ((key.upArrow && !key.meta) || key.home || key.pageUp) return;
         setRcViewerSelected(false);
@@ -1341,9 +1328,17 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
     preview = (
       <Text dimColor>
         {[
-          "The Remote Control Viewer: one window with the sessions of every project and account that run or ran today, grouped by what they need (waiting for you, working, idle, ended), beside the selected one's turns and chat.",
-          "",
-          rcViewer ? "Enter, k or a click brings it to the front." : "Enter, k or a click opens it in a window of its own (Windows Terminal, WezTerm or tmux).",
+          ...(host
+            ? [
+                "Remote Control (1): the sessions of every project and account that run or ran in its range, grouped by what they need (waiting for you, working, idle, ended), beside the selected one's turns and chat, with a prompt line.",
+                "",
+                "Enter, k or a click shows it there, with the session selected here.",
+              ]
+            : [
+                "The Remote Control Viewer: one window with the sessions of every project and account that run or ran today, grouped by what they need (waiting for you, working, idle, ended), beside the selected one's turns and chat.",
+                "",
+                rcViewer ? "Enter, k or a click brings it to the front." : "Enter, k or a click opens it in a window of its own (Windows Terminal, WezTerm or tmux).",
+              ]),
           waitingCount > 0 ? `\n${waitingCount === 1 ? "1 session waits" : `${waitingCount} sessions wait`} for you.` : "",
         ].join("\n")}
       </Text>
@@ -1358,7 +1353,7 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
         {[
           all ? "No Claude Code sessions found." : `No Claude Code session found for ${cwd}.`,
           "",
-          `Enter or a double click imports sessions from a cco-session-export zip archive into ${tilde(cwd)}.`,
+          `Enter or a double click imports sessions from a cco-session-export zip archive into ${host ? "a project you choose" : tilde(cwd)}.`,
         ].join("\n")}
       </Text>
     );
@@ -1398,7 +1393,9 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
         ...filter.footer,
         {
           text: rcViewerSelected
-            ? "↵ Remote Control Viewer"
+            ? host
+              ? "↵ Remote Control"
+              : "↵ Remote Control Viewer"
             : onLoadMore
             ? "↵ load more"
             : onImport
@@ -1416,8 +1413,8 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
         ...(lastTrashed ? [{ text: "u undo", priority: 3 }] : []),
         { text: "a filter", on: filterIsSet(shownFilter, ownDir), priority: 2 },
         { text: "T trash", priority: 2 },
-        { text: "k Remote Control Viewer", priority: 1 },
-        { text: "1-6/tab view", priority: 1 },
+        { text: host ? "k Remote Control" : "k Remote Control Viewer", priority: 1 },
+        { text: host ? "1-3/tab view" : "1-6/tab view", priority: 1 },
       ];
 
   // The list; above it, outside the trash, the Remote Control Viewer's row.
@@ -1562,7 +1559,7 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
           trashOpen ? (
             sessionsList
           ) : (
-            <RcViewerRow label={rcViewerRowLabel(waitingCount)} selected={rcViewerSelected && focused} onOpen={() => openRcViewerFor()}>
+            <RcViewerRow label={rcViewerRowLabel(waitingCount, host !== undefined)} selected={rcViewerSelected && focused} onOpen={() => openRcViewerFor(host ? session : undefined)}>
               <FocusContext.Provider value={focused && !rcViewerSelected}>{sessionsList}</FocusContext.Provider>
             </RcViewerRow>
           )
@@ -1586,17 +1583,7 @@ export function SessionsView({ cwd, activePath, layout, visible, active, onModal
           onCancel={() => setRenaming(undefined)}
         />
       )}
-      {exporting && (
-        <ExportDialog
-          layout={layout}
-          lines={exporting.lines}
-          warning={exporting.sessions.some((s) => isActive(s) || running.has(sessionKey(s))) ? "A running session is exported as it stands now." : undefined}
-          initial={exporting.opts}
-          onExport={(opts) => runExport(exporting.sessions, opts)}
-          onClose={() => setExporting(undefined)}
-        />
-      )}
-      {importFrom !== undefined && <ImportDialog layout={layout} initial={importFrom} into={tilde(cwd)} onImport={runImport} onClose={() => setImportFrom(undefined)} />}
+      {archive.element}
       {attachmentsOpen && (
         <AttachmentsDialog layout={layout} items={attachments} of="session" onOpen={openAttachment} onClose={() => setAttachmentsOpen(false)} />
       )}

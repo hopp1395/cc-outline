@@ -74,8 +74,16 @@ export interface SessionSituation {
   terminal: boolean;
   /** How many viewers of it run in windows of their own (◎). */
   viewers?: number;
-  /** The Remote Control Viewer (`cco rc-viewer`): whether it runs, and whether it lists the session (running, or active today). */
-  rcViewer?: { runs: boolean; listed: boolean };
+  /**
+   * The Remote Control Viewer (`cco rc-viewer`): whether it runs, and whether it lists the session (running, or active today). `inside`:
+   * this is its Sessions view, and the option shows the session in its Remote Control view.
+   */
+  rcViewer?: { runs: boolean; listed: boolean; inside?: boolean };
+  /**
+   * The viewer belongs to no Claude Code and cannot attach to one (the Remote Control Viewer's Sessions): attaching, continuing it
+   * in this Claude Code and continuing it in a new window to attach are left out.
+   */
+  unpairable?: boolean;
   /** The folder it ran in, as `folder` names it (`~` for the home folder). */
   folder: string;
   /** The command `copy` copies. */
@@ -99,6 +107,22 @@ export const OWN_ONLY = "only for sessions of this account";
 /** Without a `renamePlan`, a running session is renamed in its Claude Code only. */
 const RUNS = "it runs: use /rename in its Claude Code";
 
+/** Why the Remote Control Viewer's Remote Control view does not list a session. */
+const RC_LISTS = "Remote Control lists the sessions that run and those of its ended range (Settings)";
+
+/**
+ * In the Remote Control Viewer's Remote Control view: its Sessions view (2) with the session selected, the preview beside it.
+ * `hidden`: why the list there does not show it (its filter, accounts or range).
+ */
+export function sessionsOption(hidden: string | undefined): ChoiceOption<"sessions"> {
+  return {
+    id: "sessions",
+    label: "Show it in Sessions",
+    detail: "selects it in the Sessions view (2): its plans, changed files, prompts and attachments",
+    disabled: hidden,
+  };
+}
+
 /**
  * The options Enter offers for a session and the one selected at first: the preferred one that can be
  * chosen, else copying the command, which always can. See the matrix in docs/dev/sessions.md.
@@ -106,7 +130,6 @@ const RUNS = "it runs: use /rename in its Claude Code";
 export function sessionOptions(s: SessionSituation): { options: ChoiceOption<SessionAction>[]; initial: number } {
   const { paired } = s;
   const own = s.foreign ? OWN_ONLY : undefined;
-  const copy: ChoiceOption<SessionAction> = { id: "copy", label: "Copy the command", detail: s.command };
   const noTerminal = s.terminal ? undefined : NO_TERMINAL;
   let options: ChoiceOption<SessionAction>[];
   // Ids in the order they are preferred as the first selection.
@@ -122,15 +145,15 @@ export function sessionOptions(s: SessionSituation): { options: ChoiceOption<Ses
     const attach: ChoiceOption<SessionAction> = paired
       ? { id: "attach", label: "Attach this viewer there", detail: "it stays here; this Claude Code is left without one", disabled: own ?? s.attachBlocked }
       : { id: "attach", label: "Attach this viewer", detail: "it stays here and follows that Claude Code", disabled: own ?? s.attachBlocked };
-    options = paired ? [switchTo, attach] : [attach, switchTo];
-    preferred = paired ? ["switch"] : ["attach", "switch"];
+    options = s.unpairable ? [switchTo] : paired ? [switchTo, attach] : [attach, switchTo];
+    preferred = paired || s.unpairable ? ["switch"] : ["attach", "switch"];
   } else {
     const gone = s.folderMissing ? "its folder is gone" : undefined;
     const as = s.account ? ` as ${s.account}` : "";
     const window: ChoiceOption<SessionAction> = {
       id: "window",
       label: "Continue it in a new Claude Code window",
-      detail: paired || s.foreign ? `claude --resume${as}` : `claude --resume${as}; the viewer stays here, unpaired`,
+      detail: paired || s.foreign || s.unpairable ? `claude --resume${as}` : `claude --resume${as}; the viewer stays here, unpaired`,
       disabled: gone ?? noTerminal,
     };
     const windowAttach: ChoiceOption<SessionAction> = {
@@ -139,7 +162,11 @@ export function sessionOptions(s: SessionSituation): { options: ChoiceOption<Ses
       detail: "the viewer moves next to it",
       disabled: own ?? gone ?? noTerminal,
     };
-    if (s.foreign) {
+    if (s.unpairable) {
+      // No Claude Code of its own to continue it in, none to attach to: a new window.
+      options = [window];
+      preferred = ["window"];
+    } else if (s.foreign) {
       // /resume in this viewer's Claude Code cannot reach another account's session.
       options = [{ id: "here", label: "Continue it in this Claude Code", detail: "", disabled: OWN_ONLY }, window, ...(paired ? [] : [windowAttach])];
       preferred = ["window"];
@@ -158,40 +185,92 @@ export function sessionOptions(s: SessionSituation): { options: ChoiceOption<Ses
       preferred = ["window-attach", "window"];
     }
   }
-  const into = s.here ? ` into ${s.here}` : "";
-  if (s.state === "inactive" && s.movable !== undefined) {
+  if (s.state === "inactive" && s.movable !== undefined && !s.unpairable) {
+    const into = s.here ? ` into ${s.here}` : "";
     options.unshift({ id: "move", label: "Move it to this project", detail: `from ${s.movable}${into}`, disabled: own });
     if (!own) preferred = ["move"];
   }
-  const marked = s.marked ?? 0;
-  // Only offered with a second account signed in on this machine.
-  const accounts = s.accounts ?? [];
-  if (accounts.length > 0)
-    options.push({
-      id: "account",
-      label: accounts.length === 1 ? `Continue it in ${accounts[0]}…` : "Continue it in another account…",
-      detail: accounts.length === 1 ? "a copy, in a new Claude Code window" : `a copy in one of ${accounts.length} other accounts, in a new Claude Code window`,
-      disabled: own ?? (s.folderMissing ? "its folder is gone" : undefined),
-    });
-  options.push(...viewerOptions(s.viewers ?? 0, s.terminal));
-  // Another account's folder is on this machine too.
-  options.push({ id: "folder", label: "Open its folder", detail: s.folder, disabled: s.folderMissing ? "its folder is gone" : undefined });
   options.push(
-    // Any account's: its transcript, its Claude Code or claude.ai, whichever `renamePlan` takes.
-    s.rename
-      ? { id: "rename", label: "Rename it", detail: s.rename.detail, disabled: s.rename.disabled }
-      : { id: "rename", label: "Rename it", detail: "a new title, as /rename gives it", disabled: s.state === "inactive" ? undefined : RUNS },
-    marked > 0 && !own
-      ? { id: "export", label: `Export ${marked} marked session${marked === 1 ? "" : "s"}`, detail: "into a zip archive in the downloads folder" }
-      : { id: "export", label: "Export it", detail: "into a zip archive in the downloads folder", disabled: own },
-    { id: "import", label: "Import sessions…", detail: `from a cco-session-export zip${into}`, disabled: own },
-    copy,
+    ...sessionTail({
+      accounts: s.accounts,
+      foreign: s.foreign,
+      folderMissing: s.folderMissing,
+      viewers: s.viewers ?? 0,
+      terminal: s.terminal,
+      folder: s.folder,
+      // Any account's: its transcript, its Claude Code or claude.ai, whichever `renamePlan` takes.
+      rename: s.rename ?? { detail: "a new title, as /rename gives it", disabled: s.state === "inactive" ? undefined : RUNS },
+      marked: s.marked,
+      into: s.unpairable ? undefined : (s.here ?? ""),
+      command: s.command,
+    }),
   );
   // Last, so the numbers of the others stay: the Remote Control Viewer, which shows every session.
   if (s.rcViewer) options.push(rcViewerOption(s.rcViewer, s.terminal));
   // When nothing else can be chosen (folder gone, another account's without a terminal), viewing it can.
   const first = [...preferred, "viewer"].map((id) => options.findIndex((o) => o.id === id && !o.disabled)).find((i) => i >= 0);
-  return { options, initial: first ?? options.indexOf(copy) };
+  return { options, initial: first ?? options.findIndex((o) => o.id === "copy") };
+}
+
+/** The options every session's Enter dialog ends with, in Sessions and in the Remote Control Viewer alike. */
+export type TailAction = "account" | "viewer" | "viewer-front" | "folder" | "rename" | "export" | "import" | "copy";
+
+/** What `sessionTail` needs to know of a session of this machine. */
+export interface TailSituation {
+  /** The emails of the other accounts signed in on this machine: it can continue in one of them (offered only then). */
+  accounts?: string[];
+  /** Another account's: what works on this account's folder cannot be chosen. */
+  foreign?: boolean;
+  /** Its folder is gone. */
+  folderMissing?: boolean;
+  /** How many session viewers of it run. */
+  viewers: number;
+  /** Windows Terminal, WezTerm or tmux runs the viewer. */
+  terminal: boolean;
+  /** The folder it ran in, as `folder` names it. */
+  folder: string;
+  /** How it can be renamed: the detail, and why it cannot. */
+  rename: { detail: string; disabled?: string };
+  /** How many sessions are marked: export takes them instead of this one. */
+  marked?: number;
+  /** Where imported sessions go: the viewer's project folder (its name, "" unnamed), or undefined when the import asks for one. */
+  into?: string;
+  /** The command `copy` copies. */
+  command: string;
+}
+
+/**
+ * The options after what a session's state offers: another account, a session viewer, its folder, renaming, export, import and
+ * copying the command, in this order in both dialogs, so a number stands for the same thing in each.
+ */
+export function sessionTail(t: TailSituation): ChoiceOption<TailAction>[] {
+  const own = t.foreign ? OWN_ONLY : undefined;
+  const gone = t.folderMissing ? "its folder is gone" : undefined;
+  const marked = t.marked ?? 0;
+  const accounts = t.accounts ?? [];
+  const into = t.into === undefined ? " into a project you choose" : t.into ? ` into ${t.into}` : "";
+  return [
+    // Only offered with a second account signed in on this machine.
+    ...(accounts.length > 0
+      ? [
+          {
+            id: "account" as const,
+            label: accounts.length === 1 ? `Continue it in ${accounts[0]}…` : "Continue it in another account…",
+            detail: accounts.length === 1 ? "a copy, in a new Claude Code window" : `a copy in one of ${accounts.length} other accounts, in a new Claude Code window`,
+            disabled: own ?? gone,
+          },
+        ]
+      : []),
+    ...viewerOptions(t.viewers, t.terminal),
+    // Another account's folder is on this machine too.
+    { id: "folder", label: "Open its folder", detail: t.folder, disabled: gone },
+    { id: "rename", label: "Rename it", detail: t.rename.detail, disabled: t.rename.disabled },
+    marked > 0 && !own
+      ? { id: "export", label: `Export ${marked} marked session${marked === 1 ? "" : "s"}`, detail: "into a zip archive in the downloads folder" }
+      : { id: "export", label: "Export it", detail: "into a zip archive in the downloads folder", disabled: own },
+    { id: "import", label: "Import sessions…", detail: `from a cco-session-export zip${into}`, disabled: own },
+    { id: "copy", label: "Copy the command", detail: t.command },
+  ];
 }
 
 /**
@@ -229,7 +308,15 @@ export function viewerOptions(viewers: number, terminal: boolean, remote?: { con
  * The Remote Control Viewer (`cco rc-viewer`) with the session selected: opened in its window, or the one that runs brought to the
  * front. It lists the sessions that run and those active today only.
  */
-export function rcViewerOption(rcViewer: { runs: boolean; listed: boolean }, terminal: boolean): ChoiceOption<"rcViewer"> {
+export function rcViewerOption(rcViewer: { runs: boolean; listed: boolean; inside?: boolean }, terminal: boolean): ChoiceOption<"rcViewer"> {
+  // In the Remote Control Viewer's own Sessions: its Remote Control view (1), with the session selected.
+  if (rcViewer.inside)
+    return {
+      id: "rcViewer",
+      label: "Show it in Remote Control",
+      detail: "selects it in the Remote Control view (1): answer it, write a prompt, interrupt Claude",
+      disabled: rcViewer.listed ? undefined : RC_LISTS,
+    };
   return {
     id: "rcViewer",
     label: "Watch it in the Remote Control Viewer",

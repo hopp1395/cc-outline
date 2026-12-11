@@ -1,6 +1,10 @@
 import { Box, useApp, useInput, useStdout, useWindowSize } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isListFold, readSettings, updateSettings, type ColumnWidth } from "../settings.js";
+import { otherAccounts } from "../accountContinue.js";
+import { claudeDir } from "../transcript/locate.js";
+import type { SessionSummary } from "../transcript/sessions.js";
+import { sessionKey, sessionsListHides, SessionsView, type SessionsInRcViewer } from "./SessionsView.js";
 import { TIMING } from "../timing.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { DevSwitchDialog } from "./DevSwitchDialog.js";
@@ -35,8 +39,13 @@ export function restartLines(root: string, unsent: number): string[] {
   return lines;
 }
 
-/** The Remote Control Viewer's views: its three columns (in the chat's place) and its own settings. */
-const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "settings" };
+/** The Remote Control Viewer's views: its three columns (in the chat's place), the sessions of every project and its own settings. */
+const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "sessions", "3": "settings" };
+/** Tab goes through them in this order. */
+const RC_VIEWER_ORDER: Mode[] = ["chat", "sessions", "settings"];
+/** The views whose list width `<` `>` `|` change here (the Remote Control view's columns take them themselves). */
+type WidthView = "sessions" | "settings";
+const WIDTH_KEY = { sessions: "sessionsListWidth", settings: "settingsListWidth" } as const;
 
 /**
  * The Remote Control Viewer (`cco rc-viewer`): a window of its own that watches the sessions of every project and account (and claude.ai),
@@ -130,8 +139,24 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     if (!copySelection.current?.()) setNotice({ text: "Ctrl+C does not quit: q does" });
   }), []);
 
-  // F5 reloads the shown view: the Remote Control Viewer reads every session again, Settings its file.
-  const [reloads, setReloads] = useState({ chat: 0, settings: 0 });
+  // The Sessions view (2): which sessions the Remote Control view lists (for its "Show it in Remote Control"), and a session to
+  // select there ("Show it in Sessions").
+  const [rcListed, setRcListed] = useState<ReadonlySet<string>>(() => new Set());
+  const [sessionsSelect, setSessionsSelect] = useState<{ key: string; at: number }>();
+  const showInRemoteControl = (s?: SessionSummary) => {
+    if (s) setRequest({ ...(s.remote ? { id: s.id, remote: true } : { id: s.id, configDir: s.account ?? claudeDir() }), at: Date.now() });
+    setMode("chat");
+  };
+  const sessionsHost: SessionsInRcViewer = { show: showInRemoteControl, listed: rcListed, select: sessionsSelect };
+  const showInSessions = (s: SessionSummary) => {
+    setSessionsSelect({ key: sessionKey(s), at: Date.now() });
+    setMode("sessions");
+  };
+  const others = otherAccounts(account.accounts).map((a) => a.dir);
+  const sessionsHides = (s: SessionSummary, running: Parameters<typeof sessionsListHides>[5]) => sessionsListHides(s, settings, claudeDir(), others, process.cwd(), running);
+
+  // F5 reloads the shown view: the Remote Control Viewer reads every session again, Sessions its list, Settings its file.
+  const [reloads, setReloads] = useState({ chat: 0, sessions: 0, settings: 0 });
   const [reloading, setReloading] = useState<{ mode: Mode; done: boolean }>();
   const finishReload = useCallback((m: Mode) => setReloading((r) => (r?.mode === m && !r.done ? { mode: m, done: true } : r)), []);
   useEffect(() => {
@@ -142,26 +167,26 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   const reload = () => {
     if (reloading && !reloading.done) return;
     stdout.write(REDRAW);
-    const m = mode === "settings" ? "settings" : "chat";
+    const m = mode === "settings" || mode === "sessions" ? mode : "chat";
     setReloads((r) => ({ ...r, [m]: r[m] + 1 }));
     setReloading({ mode: m, done: false });
   };
   useReloadKey(reload, !(modal || typing || blocked));
-  const reloadOf = (m: "chat" | "settings") => ({
+  const reloadOf = (m: "chat" | "sessions" | "settings") => ({
     count: reloads[m],
     status: reloading?.mode === m ? (reloading.done ? ("done" as const) : ("loading" as const)) : undefined,
     done: () => finishReload(m),
   });
 
-  // Settings' list width: < > | as in the viewer.
-  const settingsFold = useRef<FoldState>(UNFOLDED);
-  const settingsBefore = useRef<ColumnWidth>(undefined);
-  if (!isListFold(settings.settingsListWidth)) settingsBefore.current = settings.settingsListWidth;
-  const changeSettingsWidth = (input: string) => {
-    const width = readSettings().settingsListWidth;
-    const next = input === "|" ? toggleFold(width, settingsFold.current, settingsBefore.current) : stepFold(width, settingsFold.current, input === "<" ? -1 : 1);
-    settingsFold.current = next.state;
-    if (next.width !== width) updateSettings({ settingsListWidth: next.width });
+  // The list width of Sessions and Settings: < > | as in the viewer.
+  const folds = useRef<Record<WidthView, FoldState>>({ sessions: UNFOLDED, settings: UNFOLDED });
+  const before = useRef<Partial<Record<WidthView, ColumnWidth>>>({});
+  for (const view of ["sessions", "settings"] as const) if (!isListFold(settings[WIDTH_KEY[view]])) before.current[view] = settings[WIDTH_KEY[view]] as ColumnWidth;
+  const changeWidth = (view: WidthView, input: string) => {
+    const width = readSettings()[WIDTH_KEY[view]];
+    const next = input === "|" ? toggleFold(width, folds.current[view], before.current[view]) : stepFold(width, folds.current[view], input === "<" ? -1 : 1);
+    folds.current = { ...folds.current, [view]: next.state };
+    if (next.width !== width) updateSettings({ [WIDTH_KEY[view]]: next.width });
     setNotice({ text: `width: ${next.width}` });
   };
 
@@ -185,12 +210,12 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     else if (input === "i") {
       setInfoPage("keys");
       setInfoOpen(true);
-    } else if (key.tab) setMode((m) => (m === "chat" ? "settings" : "chat"));
+    } else if (key.tab) setMode((m) => RC_VIEWER_ORDER[(RC_VIEWER_ORDER.indexOf(m) + (key.shift ? RC_VIEWER_ORDER.length - 1 : 1)) % RC_VIEWER_ORDER.length]!);
     else if (RC_VIEWER_VIEW_KEYS[input]) setMode(RC_VIEWER_VIEW_KEYS[input]);
     // r restarts like Reset's entry (Settings keeps r for back to the default); Ctrl+R reloads.
     else if (input === "r" && !key.ctrl && mode !== "settings") restart();
-    // The Remote Control Viewer's columns take ← → < > | themselves; Settings has one list.
-    else if (mode === "settings" && (input === "<" || input === ">" || input === "|")) changeSettingsWidth(input);
+    // The Remote Control Viewer's columns take ← → < > | themselves; Sessions and Settings have one list each.
+    else if ((mode === "settings" || mode === "sessions") && (input === "<" || input === ">" || input === "|")) changeWidth(mode, input);
   });
 
   return (
@@ -218,6 +243,24 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
               request={request}
               onClaimKeys={setClaimed}
               unsent={unsent}
+              onShowInSessions={showInSessions}
+              sessionsHides={sessionsHides}
+              onListed={setRcListed}
+            />
+          </MouseContext.Provider>
+          </ReloadContext.Provider>
+        </Box>
+        <Box display={mode === "sessions" ? "flex" : "none"}>
+          <ReloadContext.Provider value={reloadOf("sessions")}>
+          <MouseContext.Provider value={mouseFor("sessions")}>
+            <SessionsView
+              cwd={process.cwd()}
+              layout={layoutOf(columns, rows, settings.sessionsListWidth)}
+              visible={mode === "sessions"}
+              active={mode === "sessions" && !blocked}
+              onModal={setModal}
+              onTyping={setTyping}
+              rcViewer={sessionsHost}
             />
           </MouseContext.Provider>
           </ReloadContext.Provider>

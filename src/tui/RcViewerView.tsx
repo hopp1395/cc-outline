@@ -9,7 +9,7 @@ import { otherAccounts } from "../accountContinue.js";
 import { formatAge, pendingText, RC_VIEWER_GROUPS, rcViewerEntries, nextWaiting, resting, runningStandIn, updateFresh, type FreshIdle, type RcViewerEntry, type RcViewerState, type SeenStates } from "../rcViewer/state.js";
 import { rcViewerOptions, type RcViewerAction } from "../rcViewer/actions.js";
 import { accountOfSession, shownAccount, usageBadge } from "../rcViewer/usageAccount.js";
-import { attachCommand, detectTerminal, focusSessionViewer, openSessionViewer, resumeInNewWindow, viewerCommand, type ViewerTarget } from "../open.js";
+import { attachCommand, detectTerminal, focusSessionViewer, openInDefaultApp, openSessionViewer, resumeInNewWindow, viewerCommand, type ViewerTarget } from "../open.js";
 import { sendInterrupt, sendPrompt, sendResponse, uploadFiles } from "../remote/api.js";
 import { describeRemoteError, remotePath, remoteUrl } from "../remote/index.js";
 import { clearDraft, referenced, type PromptDraft } from "../promptDraft.js";
@@ -34,7 +34,10 @@ import { PEER_PROMPT_NOTE, promptHistory, RC_VIEWER_NAV_KEYS, SessionComposer, u
 import { UsageAccountMenu } from "./UsageAccountMenu.js";
 import { RenameDialog } from "./RenameDialog.js";
 import { projectName, resumeCommand, SessionMarker } from "./SessionsView.js";
-import { sessionHead, sessionTitle } from "./sessionHead.js";
+import { sessionHead, sessionTitle, tilde } from "./sessionHead.js";
+import { useAccountFlow } from "./useAccountFlow.js";
+import { useSessionArchive } from "./useSessionArchive.js";
+import type { RunningSession } from "../transcript/trash.js";
 import { useTerminalTitle } from "./title.js";
 import { useAccountState } from "./useAccount.js";
 import { useClipboard } from "./useClipboard.js";
@@ -76,6 +79,12 @@ interface Props {
   onClaimKeys?: (claims: boolean) => void;
   /** Filled with how many sessions have a prompt written but not sent, which a restart would lose. */
   unsent?: UnsentDrafts;
+  /** "Show it in Sessions": selects the session in the Remote Control Viewer's Sessions view (2). */
+  onShowInSessions?: (s: SessionSummary) => void;
+  /** Why that Sessions view does not list `s` (its filter or range), for that option; undefined when it does. */
+  sessionsHides?: (s: SessionSummary, running: RunningSession | undefined) => string | undefined;
+  /** The keys (`sessionKey`) of the sessions listed here, each time they change: Sessions' "Show it in Remote Control" asks them. */
+  onListed?: (keys: ReadonlySet<string>) => void;
 }
 
 /** The sessions of the accounts other than this one, among those found. */
@@ -111,7 +120,7 @@ function RcViewerMarker({ entry, fresh }: { entry: RcViewerEntry; fresh: boolean
  * (setting remote API), grouped by what they need (waiting, working, pending, idle, ended); beside them the selected session's
  * turns and the chat of the selected turn, live. `←` and `→` move the keys between the three columns.
  */
-export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent }: Props) {
+export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent, onShowInSessions, sessionsHides, onListed }: Props) {
   const focused = useFocused();
   const [column, setColumn] = useState<RcViewerColumn>("sessions");
   const accountState = useAccountState();
@@ -139,7 +148,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const readSince = useMemo(() => rcViewerReadSince(range, now), [day, range]);
   const cutoff = rcViewerCutoff(range, now);
   const inRange = range === "today" ? "today" : `in ${RC_VIEWER_RANGE_NAMES[range]}`;
-  const { sessions: read } = useSessions(process.cwd(), visible, true, readSince, foreign);
+  const { sessions: read, refresh } = useSessions(process.cwd(), visible, true, readSince, foreign);
   const running = useRunning(visible, foreign);
   const remote = useRemoteSessions(visible, remoteApi);
   // Sessions that run but were not read (no prompt yet, nothing written in the range) stand in with what their Claude Code tells.
@@ -159,6 +168,9 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     const { merged, twins } = mergeRemote([...named, ...standIns], remote.sessions, running);
     return { entries: rcViewerEntries(merged, running, sessionKey, seen.current, now, cutoff), twins };
   }, [read, remote.sessions, running, now, cutoff]);
+  // Sessions' "Show it in Remote Control" can be chosen for the sessions listed here.
+  const listedKeys = entries.map((e) => e.key).join("\n");
+  useEffect(() => onListed?.(new Set(entries.map((e) => e.key))), [listedKeys]);
   // The entries whose folder is gone: their folder shows struck through, as in Sessions.
   const goneFolders = useMemo(() => new Set(entries.filter((e) => !e.session.remote && e.session.cwd && !existsSync(e.session.cwd)).map((e) => e.key)), [entries]);
 
@@ -290,7 +302,10 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   // e: the prompt editor for the selected session, over the whole window; what it hands over goes into the prompt line.
   const [editor, setEditor] = useState<{ entry: RcViewerEntry; at: number }>();
   const [handed, setHanded] = useState<HandedPrompt>();
-  const dialog = choice !== undefined || renaming !== undefined || usageMenu || editor !== undefined;
+  // Continuing a session in another account, and export and import, with their dialogs, as in Sessions; the import asks for the project.
+  const flow = useAccountFlow({ layout: full, notify, onCopied: () => refresh() });
+  const archive = useSessionArchive({ layout: full, viewerCwd: process.cwd(), notify, onImported: () => refresh() });
+  const dialog = choice !== undefined || renaming !== undefined || usageMenu || editor !== undefined || flow.open || archive.open;
   useEffect(() => onTyping?.(chatTyping || typingInComposer), [chatTyping, typingInComposer]);
   useEffect(() => onModal?.(chatModal || dialog), [chatModal, dialog]);
   useEffect(() => onClaimKeys?.(column === "chat" && canCompose), [column, canCompose]);
@@ -385,6 +400,10 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       viewers: viewersFor(s).length,
       command: commandOf(e),
       rename: renamePlan(renameSituationOf(e)),
+      accounts: otherAccounts(accountState.accounts).map((a) => a.email),
+      foreign: s.account !== undefined,
+      folder: tilde(dir),
+      sessionsHidden: sessionsHides?.(s, e.running),
     });
     const lines = s.remote
       ? [truncate(sessionTitle(s), 56), "remote: it runs on another machine, read from claude.ai"]
@@ -435,6 +454,19 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
       }
       case "rename":
         return setRenaming(e);
+      case "account":
+        return flow.askAccount(s, e.running, s.cwd ?? process.cwd());
+      case "folder":
+        return openInDefaultApp(s.cwd ?? process.cwd());
+      case "export": {
+        const dir = s.cwd ?? process.cwd();
+        const head = sessionHead(s, { accounts: accountState, accountColor }, { dir, gone: !existsSync(dir), state: e.running ? "active" : "inactive" });
+        return archive.askExport([s], head, e.running ? "A running session is exported as it stands now." : undefined);
+      }
+      case "import":
+        return archive.askImport();
+      case "sessions":
+        return onShowInSessions?.(s);
       case "copy": {
         const command = commandOf(e);
         return void copy(command).then(() => notify(`copied: ${command}`), (err: Error) => notify(`copy failed: ${err.message}`));
@@ -640,7 +672,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     { text: "< > | width", priority: 1 },
     ...(badge ? [usageItem] : []),
     lockItem,
-    { text: "1/2 view", priority: 1 },
+    { text: "1-3 view", priority: 1 },
     { text: "^↑↓ turn", priority: 1 },
     { text: "Alt↑↓ scroll", priority: 1 },
   ];
@@ -721,6 +753,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
         </MouseContext.Provider>
       )}
       {choice && <ChoiceDialog key={choice.title} layout={full} choice={choice} onClose={() => setChoice(undefined)} />}
+      {flow.element}
+      {archive.element}
       {editor && (
         <Box position="absolute" top={1} left={0}>
           <PromptEditor

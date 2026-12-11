@@ -2,7 +2,7 @@ import type { PendingRequest } from "../remote/pending.js";
 import type { RenamePlan } from "../sessionRename.js";
 import { frontBlocked } from "../switchSession.js";
 import type { RunningSession } from "../transcript/trash.js";
-import { viewerOptions, type ChoiceOption } from "../tui/resumeChoice.js";
+import { sessionsOption, sessionTail, viewerOptions, type ChoiceOption, type TailAction } from "../tui/resumeChoice.js";
 import { answerable } from "../tui/useRemoteControl.js";
 import { questionsOf } from "../tui/QuestionDialog.js";
 import { resting, type RcViewerState } from "./state.js";
@@ -18,9 +18,12 @@ import { resting, type RcViewerState } from "./state.js";
  * - `window`: continue an ended session of this machine in a new Claude Code window.
  * - `viewer`/`viewer-front`: a session viewer of it, as in Sessions.
  * - `rename`: give it a new name, the same here, in its Claude Code and on claude.ai (`renamePlan`).
+ * - `account`, `folder`, `export`, `import`: as in Sessions (`sessionTail`), for a session of this machine; the import asks
+ *   which project the sessions go to.
  * - `copy`: copy the command that continues it, or a remote one's address.
+ * - `sessions`: select it in the Remote Control Viewer's Sessions view (2).
  */
-export type RcViewerAction = "switch" | "answer" | "prompt" | "interrupt" | "steer" | "window" | "viewer" | "viewer-front" | "rename" | "copy";
+export type RcViewerAction = "switch" | "answer" | "prompt" | "interrupt" | "steer" | "window" | "sessions" | TailAction;
 
 /** Where the selected session stands, as far as the Remote Control Viewer's Enter dialog cares. */
 export interface RcViewerSituation {
@@ -55,6 +58,14 @@ export interface RcViewerSituation {
   command: string;
   /** How it can be renamed (`renamePlan`). */
   rename: RenamePlan;
+  /** The emails of the other accounts signed in on this machine: it can continue in one of them. */
+  accounts?: string[];
+  /** Another account's session. */
+  foreign?: boolean;
+  /** The folder it ran in, as `folder` names it. */
+  folder?: string;
+  /** Why the Sessions view (2) does not list it (its filter, accounts or range); undefined when it does. */
+  sessionsHidden?: string;
 }
 
 const NO_TERMINAL = "no Windows Terminal, WezTerm or tmux";
@@ -82,6 +93,7 @@ export function rcViewerOptions(s: RcViewerSituation): { options: ChoiceOption<R
     options.push(...viewerOptions(s.viewers, s.terminal, { control: s.remote.control }));
     options.push(renameOption(s.rename));
     options.push({ id: "copy", label: "Copy its address", detail: s.command });
+    options.push(sessionsOption(s.sessionsHidden));
     return { options, initial: firstOf(options, preferred) };
   }
   if (s.state === "ended") {
@@ -116,9 +128,19 @@ export function rcViewerOptions(s: RcViewerSituation): { options: ChoiceOption<R
       });
     preferred = resting(s.state) ? ["prompt", "switch"] : answers || answersHere ? ["answer", "switch"] : ["switch", "prompt"];
   }
-  options.push(...viewerOptions(s.viewers, s.terminal));
-  options.push(renameOption(s.rename));
-  options.push({ id: "copy", label: "Copy the command", detail: s.command });
+  options.push(
+    ...sessionTail({
+      accounts: s.accounts,
+      foreign: s.foreign,
+      folderMissing: s.folderMissing,
+      viewers: s.viewers,
+      terminal: s.terminal,
+      folder: s.folder ?? "",
+      rename: s.rename,
+      command: s.command,
+    }),
+  );
+  options.push(sessionsOption(s.sessionsHidden));
   return { options, initial: firstOf(options, [...preferred, "viewer"]) };
 }
 

@@ -532,10 +532,11 @@ const TABS: Tab[] = [
   { key: "6", label: "Settings", mode: "settings" },
   { key: "7", label: "Todo", mode: "todo" },
 ];
-/** The Remote Control Viewer's tabs (`cco rc-viewer`): its three columns, drawn by the chat, and its own settings. */
+/** The Remote Control Viewer's tabs (`cco rc-viewer`): its three columns, drawn by the chat, the sessions of every project, and its own settings. */
 export const RC_VIEWER_TABS: Tab[] = [
   { key: "1", label: "Remote Control", mode: "chat" },
-  { key: "2", label: "Settings", mode: "settings" },
+  { key: "2", label: "Sessions", mode: "sessions" },
+  { key: "3", label: "Settings", mode: "settings" },
 ];
 
 /** Tabs of its own instead of the views' (the Remote Control Viewer's); undefined for the views'. */
