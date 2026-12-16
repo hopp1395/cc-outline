@@ -306,7 +306,7 @@ export function PromptEditor({
   const help: [string, string][] = picker.open
     ? [["Tab/Enter", "take"], ["↑↓", "choose"], [handKeys, "hand over"], ["Esc", "close the list"]]
     : focus === "images"
-      ? [["↑↓", "choose"], ["Enter", "open"], ["d", "remove"], ["Tab", "text"], ["Esc", "text"]]
+      ? [...(images.length > 1 ? [["↑↓", "choose"] as [string, string]] : []), ["Enter", "open"], ["d", "remove"], ["Tab", "text"], ["Esc", "text"]]
       : focus === "button"
         ? [["Enter", "hand over"], ["Tab", images.length > 0 ? "images" : "text"], ["Esc", "text"]]
         : [["Enter", "new line"], [handKeys, "hand over"], ["Alt+V", "image"], ["Tab", "button"], ["Esc", "close, keep"]];

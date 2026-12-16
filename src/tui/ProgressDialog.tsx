@@ -134,10 +134,14 @@ export function ProgressDialog({ layout, progress }: { layout: Layout; progress:
         <Text wrap="truncate">
           {progress.copy && (
             <>
-              <Text color="yellow">c</Text> copy commands{"   "}
+              <Text color="yellow">c</Text> copy commands{progress.onClose && "   "}
             </>
           )}
-          <Text color="yellow">Esc</Text> close
+          {progress.onClose && (
+            <>
+              <Text color="yellow">Esc</Text> close
+            </>
+          )}
         </Text>
       ) : progress.onCancel ? (
         <Text wrap="truncate">

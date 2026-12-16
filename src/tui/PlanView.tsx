@@ -381,17 +381,15 @@ export function PlanView({ cwd, plans: presented, planMode, hasSession, layout, 
       preview={preview}
       footer={
         flash ?? [
-          { text: "↑↓ plan", priority: 4 },
-          orderFooter(order, "oldest-first"),
+          ...(plans.length > 0 ? [{ text: "↑↓ plan", priority: 4 }, orderFooter(order, "oldest-first")] : []),
           { text: "PgUp/Dn scroll", priority: 1 },
-          ...(previous ? [{ text: "↵ changes", on: diffOpen }] : []),
-          ...markFooter(favorites.isMarked(plan?.id), markedCount),
+          ...(plan && previous ? [{ text: "↵ changes", on: diffOpen }] : []),
+          ...markFooter(favorites.isMarked(plan?.id), markedCount, plan !== undefined),
           ...filter.footer,
           ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
           { text: "w wrap", on: wrap, priority: 2 },
           ...(plans.length > 0 ? [{ text: "End follow", on: follow, priority: 2 }] : []),
-          { text: "c copy", priority: 2 },
-          { text: "1-6/tab view", priority: 1 },
+          ...(plan ? [{ text: "c copy", priority: 2 }] : []),
         ]
       }
     />

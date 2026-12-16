@@ -111,13 +111,13 @@ function openApp(file: string, platform: NodeJS.Platform): void {
  * The new Claude Code must not inherit the variables of the Claude Code this
  * viewer was opened from (see `independentEnv`). `window` names the Windows
  * Terminal window (`resumeForPairing`); by default it is a new one. `configDir` starts it in another
- * account: under that config folder (`withClaudeDir`). `fresh`: a new session under the id `sessionId` instead.
+ * account: under that config folder (`withClaudeDir`). `fresh`: a new session under the id `sessionId` instead (`Fresh`).
  */
-export function resumeInNewWindow(sessionId: string, dir: string, title: string, window = "new", configDir?: string, fresh = false): string {
+export function resumeInNewWindow(sessionId: string, dir: string, title: string, window = "new", configDir?: string, fresh: Fresh = false): string {
   return openOnce(`window:${configDir ?? claudeDir()}:${sessionId}:${window}:${fresh}`, () => resumeWindow(sessionId, dir, title, window, configDir, fresh));
 }
 
-function resumeWindow(sessionId: string, dir: string, title: string, window: string, configDir: string | undefined, fresh: boolean): string {
+function resumeWindow(sessionId: string, dir: string, title: string, window: string, configDir: string | undefined, fresh: Fresh): string {
   const terminal = detectTerminal();
   if (terminal === "wt") {
     // -w new: without it, wt may add a tab to an open window (its windowingBehavior setting).
@@ -126,7 +126,7 @@ function resumeWindow(sessionId: string, dir: string, title: string, window: str
     // Windows Terminal does not get the environment of the wt call (a viewer opened from another account's
     // Claude Code ran under the default folder).
     const account = configDir ?? claudeDir();
-    const args = ["-w", window, "new-tab", "--title", title, "-d", dir, process.execPath, CLI, "claude", "--config-dir", account, "--", sessionFlag(fresh), sessionId];
+    const args = ["-w", window, "new-tab", "--title", title, "-d", dir, process.execPath, CLI, "claude", "--config-dir", account, "--", ...sessionArgs(sessionId, fresh)];
     // No windowsHide: wt would apply the hidden start to the new window, which then never shows.
     proc.spawn("wt", args, { stdio: "ignore", detached: true, windowsHide: false, env: withClaudeDir(independentEnv(), account) }).unref();
     return "started in a new Windows Terminal window";
@@ -144,8 +144,8 @@ function resumeWindow(sessionId: string, dir: string, title: string, window: str
 }
 
 /** The program of a WezTerm pane that continues the session under its config folder and keeps a shell afterwards (`cco claude`). */
-function weztermClaude(sessionId: string, configDir?: string, fresh = false): string[] {
-  return [process.execPath, CLI, "claude", "--config-dir", configDir ?? claudeDir(), "--", sessionFlag(fresh), sessionId];
+function weztermClaude(sessionId: string, configDir?: string, fresh: Fresh = false): string[] {
+  return [process.execPath, CLI, "claude", "--config-dir", configDir ?? claudeDir(), "--", ...sessionArgs(sessionId, fresh)];
 }
 
 /** What a session viewer is opened for: a session of this machine (in its folder and config folder), or a remote one. */
@@ -316,8 +316,8 @@ function scriptWindow(script: string, dir: string, title: string): string | unde
  * The shell command that continues the session, under the config folder `configDir` if given: POSIX syntax,
  * except on Windows, where it is written for cmd (`set "…" && claude …`).
  */
-export function resumeShellCommand(sessionId: string, configDir?: string, platform: NodeJS.Platform = process.platform, fresh = false, home = homedir()): string {
-  return inConfigDir(`claude ${sessionFlag(fresh)} ${sessionId}`, configDir, platform, home);
+export function resumeShellCommand(sessionId: string, configDir?: string, platform: NodeJS.Platform = process.platform, fresh: Fresh = false, home = homedir()): string {
+  return inConfigDir(`claude ${sessionArgs(sessionId, fresh).join(" ")}`, configDir, platform, home);
 }
 
 /**
@@ -348,20 +348,27 @@ function inConfigDir(command: string, configDir: string | undefined, platform: N
   return `CLAUDE_CONFIG_DIR=${inHome ? `"$HOME/${rel}"` : shellQuote(configDir)} ${command}`;
 }
 
-/** How claude takes the session id: one to continue (`--resume`), or the id of a new one (`--session-id`, `fresh`). */
-const sessionFlag = (fresh: boolean) => (fresh ? "--session-id" : "--resume");
+/**
+ * How a window starts claude: `false` continues the session (`--resume`), `true` starts a new one under that id
+ * (`--session-id`), `"remote-control"` a new one connected to claude.ai from the start (`--remote-control`).
+ */
+export type Fresh = boolean | "remote-control";
+
+/** claude's arguments for the session `id` as `fresh` says. */
+export const sessionArgs = (id: string, fresh: Fresh): string[] =>
+  fresh ? ["--session-id", id, ...(fresh === "remote-control" ? ["--remote-control"] : [])] : ["--resume", id];
 
 /** `s` in single quotes for a POSIX shell. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 /** The shell command of a tmux window that continues the session and keeps a shell afterwards; under `configDir` if given. */
-function tmuxResume(sessionId: string, configDir?: string, fresh = false): string {
+function tmuxResume(sessionId: string, configDir?: string, fresh: Fresh = false): string {
   const shell = process.env.SHELL || "sh";
   const id = sessionId.replace(/'/g, "");
   // The window's shell stays in the account it was started for.
   const account = configDir ? (isDefaultClaudeDir(configDir) ? "unset CLAUDE_CONFIG_DIR; " : `export CLAUDE_CONFIG_DIR=${shellQuote(configDir)}; `) : "";
   // tmux takes the environment from its server, which may itself have been started inside Claude Code.
-  return `unset ${SESSION_BOUND_VARS.join(" ")}; ${account}claude ${sessionFlag(fresh)} '${id}'; exec ${shell}`;
+  return `unset ${SESSION_BOUND_VARS.join(" ")}; ${account}claude ${sessionArgs(`'${id}'`, fresh).join(" ")}; exec ${shell}`;
 }
 
 /** The name of the Windows Terminal window a session is continued in for pairing. */

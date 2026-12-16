@@ -76,15 +76,15 @@ describe("the Remote Control Viewer's Monitor", () => {
   const app = () =>
     renderInk(<RcViewerApp accounts={{ accounts: [account(own, "anna@example.com"), account(other, "bert@example.com")], multiple: true, own }} />, size);
 
-  it("is its second tab: every account together, a picks one, the table marks each response's account", async () => {
+  it("is its third tab: every account together, a picks one, the table marks each response's account", async () => {
     setOwnSettings("rcViewer");
     answer(own, "mine", 120_000, "claude-opus-5-5");
     answer(other, "theirs", 60_000, "claude-sonnet-5-5");
     const view = app();
     await until(() => view.frame().includes("1 Remote Control"));
-    expect(view.frame()).toContain("2 Monitor");
-    expect(view.frame()).toContain("3 Settings");
-    await view.press("2");
+    expect(view.frame()).toContain("3 Monitor");
+    expect(view.frame()).toContain("4 Settings");
+    await view.press("3");
     await until(() => view.frame().includes("2 responses"));
     expect(view.frame()).toContain("2 accounts");
     expect(view.frame()).toContain("all accounts · all models");
@@ -105,14 +105,14 @@ describe("the Remote Control Viewer's Monitor", () => {
     await until(() => view.frame().includes("anna@example.com · all models"));
     await view.press("a");
     await until(() => view.frame().includes("all accounts · all models"));
-    // Tab goes round its three views, 3 is Settings.
+    // Tab goes round its views (Monitor, Settings, Remote Control), 4 is Settings.
     await view.press("\u001b");
     await until(() => view.frame().includes("Overall (100 = usual speed and wait)"));
     await view.press("\t");
     await until(() => view.frame().includes("Reset"));
     await view.press("\t");
     await until(() => view.frame().includes("act on it"));
-    await view.press("3");
+    await view.press("4");
     await until(() => view.frame().includes("Reset"));
     view.unmount();
   });
@@ -125,7 +125,7 @@ describe("the Remote Control Viewer's Monitor", () => {
     answer(own, "mine", 60_000);
     const view = app();
     await until(() => view.frame().includes("1 Remote Control"));
-    await view.press("2");
+    await view.press("3");
     await until(() => view.frame().includes("1 responses"));
     await view.press("<");
     await expect.poll(() => readSettings().monitorListWidth).toBe("normal");
@@ -139,7 +139,7 @@ describe("the Remote Control Viewer's Monitor", () => {
     // Its Settings list them in the Monitor's group.
     const settings = app();
     await until(() => settings.frame().includes("1 Remote Control"));
-    await settings.press("3");
+    await settings.press("4");
     await until(() => settings.frame().includes("Reset"));
     expect(settings.frame()).toMatch(/Monitor[\s\S]*list width/);
     settings.unmount();

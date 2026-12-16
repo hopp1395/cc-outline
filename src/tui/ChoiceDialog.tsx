@@ -51,6 +51,8 @@ export function ChoiceDialog<T extends string>({
   });
 
   const width = Math.min(MAX_WIDTH, layout.columns - 4);
+  // The digits of the options that can be taken.
+  const takeable = options.flatMap((o, i) => (o.disabled ? [] : [i + 1]));
   // Title, blank, lines, blank, two rows per option, blank, keys, plus the border. Where that is taller than
   // the pane, only the selected option keeps its detail row.
   const zone = options.findIndex((o) => o.danger);
@@ -95,9 +97,22 @@ export function ChoiceDialog<T extends string>({
       })}
       <Text> </Text>
       <Text wrap="truncate">
-        <Text color="yellow">↑↓</Text> choose{"   "}
-        <Text color="yellow">Enter</Text> ok{"   "}
-        <Text color="yellow">{options.map((_, i) => i + 1).join(" ")}</Text> take{"   "}
+        {/* Only what does something: ↑↓ with another option to go to, Enter on one that can be taken, the digits of those. */}
+        {takeable.length > 1 && (
+          <>
+            <Text color="yellow">↑↓</Text> choose{"   "}
+          </>
+        )}
+        {!options[selected]?.disabled && (
+          <>
+            <Text color="yellow">Enter</Text> ok{"   "}
+          </>
+        )}
+        {takeable.length > 0 && (
+          <>
+            <Text color="yellow">{takeable.join(" ")}</Text> take{"   "}
+          </>
+        )}
         <Text color="yellow">Esc</Text> cancel
       </Text>
     </Dialog>

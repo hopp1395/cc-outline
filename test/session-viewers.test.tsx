@@ -170,7 +170,7 @@ describe("a viewer of one session", () => {
     });
     await until(() => app.frame().includes("went on"));
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     expect(app.frame()).toContain("^↑↓ turn  Alt↑↓ scroll");
     // One session only: nothing to switch to, and Shift+↑ does nothing.
     expect(app.frame()).not.toContain("⇧↑↓ session");
@@ -178,12 +178,12 @@ describe("a viewer of one session", () => {
     await app.press("\u001b[1;5A");
     await until(() => app.frame().includes("answer one"));
     expect(app.frame()).not.toContain("went on");
-    expect(app.frame()).toContain("Enter send");
+    expect(app.frame()).toContain("^J new line");
     await app.press("\u001b[1;5B");
     await until(() => app.frame().includes("went on"));
     // Back in the chat: Ctrl+↑ selects the turn before there too, like ↑.
     await app.press("\t");
-    await until(() => !app.frame().includes("Enter send"));
+    await until(() => !app.frame().includes("^J new line"));
     await app.press("\u001b[1;5A");
     await until(() => app.frame().includes("answer one"));
     app.unmount();
@@ -198,19 +198,19 @@ describe("a viewer of one session", () => {
     const app = renderInk(<App cwd={cwd} sessionId="s1" initialMode="chat" />, layout, {
       wrap: (e) => <ProgressProvider layout={layout}>{e}</ProgressProvider>,
     });
-    await until(() => app.frame().includes("answer one") && app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("answer one") && app.frame().includes("^J new line"));
     expect(app.frame()).toContain("─ 🔒 ─");
     expect(app.frame()).toContain("Alt+l lock");
     // Tab does not leave the locked line.
     await app.press("\t");
-    expect(app.frame()).toContain("Enter send");
+    expect(app.frame()).toContain("^J new line");
     // Alt+L unlocks it (the keys stay until Tab), l in the chat locks it again.
     await app.press("\u001bl");
     await until(() => !app.frame().includes("🔒"));
     await app.press("\t");
-    await until(() => !app.frame().includes("Enter send"));
+    await until(() => !app.frame().includes("^J new line"));
     await app.press("l");
-    await until(() => app.frame().includes("🔒") && app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("🔒") && app.frame().includes("^J new line"));
     app.unmount();
     updateSettings({ promptLock: false });
   });
@@ -227,7 +227,7 @@ describe("a viewer of one session", () => {
     await until(() => app.frame().includes("answer one"));
     const tools = readSettings().showTools;
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     await app.press("ab");
     // Alt+t: the chat's tools; Alt+x and Alt+1 type nothing.
     await app.press("\u001bt");
@@ -245,7 +245,7 @@ describe("a viewer of one session", () => {
     await app.press("d");
     await until(() => app.frame().includes("abcd"));
     expect(app.frame()).not.toContain("zq");
-    expect(app.frame()).toContain("Enter send");
+    expect(app.frame()).toContain("^J new line");
     updateSettings({ showTools: tools });
     app.unmount();
   });

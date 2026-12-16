@@ -107,7 +107,7 @@ describe("restarting the Remote Control Viewer", () => {
     const view = app();
     await until(() => view.frame().includes("answer of first work"));
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("half a prompt");
     await view.press("\t");
     await until(() => view.frame().includes("Space or a click"));
@@ -126,7 +126,7 @@ describe("restarting the Remote Control Viewer", () => {
     updateSettings({ confirmQuit: true });
     const view = app();
     await until(() => view.frame().includes("1 Remote Control"));
-    await view.press("3");
+    await view.press("4");
     await until(() => view.frame().includes("Reset"));
     await view.press("r");
     expect(view.frame()).not.toContain("Restart the Remote Control Viewer?");

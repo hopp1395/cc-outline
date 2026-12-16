@@ -1,7 +1,16 @@
-import { positionsFile, readJson, writeJson } from "./transcript/locate.js";
+import { join } from "node:path";
+import { claudeDir, positionsFile, readJson, writeJson } from "./transcript/locate.js";
 
-/** The lists whose positions are kept, one per view. */
-export type PositionList = "chat" | "git" | "plan" | "sessions" | "settings" | "monitor" | "accounts" | "todo";
+/** The lists whose positions are kept, one per view; the Remote Control Viewer's Sessions apart (`rcViewerSessions`), for all projects. */
+export type PositionList = "chat" | "git" | "plan" | "sessions" | "settings" | "monitor" | "accounts" | "todo" | "rcViewerSessions";
+
+/** Where the positions of the lists that belong to no project are kept (the Remote Control Viewer's Sessions), next to settings.json. */
+export function globalPositionsFile(): string {
+  return join(claudeDir(), "cco", "positions.json");
+}
+
+/** The file `list`'s positions are kept in: the project's, or the global one. */
+const fileOf = (cwd: string, list: PositionList) => (list === "rcViewerSessions" ? globalPositionsFile() : positionsFile(cwd));
 
 /** Which entry of a list was selected, and whether it followed the newest one. */
 export interface Selection {
@@ -52,7 +61,7 @@ function sanitize(value: unknown): ListPositions {
 
 /** Positions of one list of the project; empty when nothing was stored yet. */
 export function readPositions(cwd: string, list: PositionList): ListPositions {
-  return sanitize(readJson<Stored>(positionsFile(cwd))?.[list]);
+  return sanitize(readJson<Stored>(fileOf(cwd, list))?.[list]);
 }
 
 /** While set, positions are not written: the views save theirs when they unmount, which a reset must not undo. */
@@ -65,17 +74,17 @@ export function suspendPositionWrites(suspended: boolean): void {
 /** Stores the positions of one list, re-reading first so the other lists (and other viewers) keep theirs. */
 export function savePositions(cwd: string, list: PositionList, positions: ListPositions): void {
   if (writesSuspended) return;
-  const stored = readJson<Stored>(positionsFile(cwd)) ?? {};
-  store(cwd, { ...stored, [list]: positions });
+  const stored = readJson<Stored>(fileOf(cwd, list)) ?? {};
+  store(fileOf(cwd, list), { ...stored, [list]: positions });
 }
 
 /**
  * Positions are a convenience, written from timers and on unmount: a write that fails even after `writeJson`'s
  * retries (the file held open on Windows) is dropped, the next one stores them, rather than ending the viewer.
  */
-function store(cwd: string, stored: Stored): void {
+function store(file: string, stored: Stored): void {
   try {
-    writeJson(positionsFile(cwd), stored);
+    writeJson(file, stored);
   } catch {
     // dropped, see above
   }
@@ -87,10 +96,10 @@ function store(cwd: string, stored: Stored): void {
  */
 export function updatePositions(cwd: string, list: PositionList, change: (stored: ListPositions) => void): void {
   if (writesSuspended) return;
-  const stored = readJson<Stored>(positionsFile(cwd)) ?? {};
+  const stored = readJson<Stored>(fileOf(cwd, list)) ?? {};
   const positions = sanitize(stored[list]);
   change(positions);
-  store(cwd, { ...stored, [list]: positions });
+  store(fileOf(cwd, list), { ...stored, [list]: positions });
 }
 
 /** Records the selection of session `id`, moving it to the end so the sessions shown longest ago are dropped first. */

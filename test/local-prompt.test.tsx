@@ -124,7 +124,7 @@ describe("the prompt line of a viewer of a session of this machine", () => {
     const app = viewer();
     await until(() => app.frame().includes("Tab write a prompt"));
     await app.press("\t");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     await app.press("one");
     await app.press("\n");
     await app.press("two");

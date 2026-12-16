@@ -91,7 +91,6 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
   sessions: [
     ...LIST_KEYS("session"),
-    ["s", "newest / oldest first"],
     ["↵", "resume, move, export, import…"],
     ["c", "copy resume command"],
     ["d Del", "move to trash"],
@@ -111,7 +110,6 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
   monitor: [
     ...LIST_KEYS("day"),
-    ["s", "newest / oldest first"],
     ["↵", "chart / table of responses"],
     ["v", "overall / speed / wait / responses"],
     ["m", "model"],
@@ -138,6 +136,9 @@ const KEYS: Record<Mode, [string, string][]> = {
   ],
 };
 
+/** In every view of the Remote Control Viewer: a new session (also a click on the tab 9). */
+const RC_VIEWER_NEW_KEY: [string, string] = ["^N 9", "everywhere: start a new session"];
+
 /** The keys of the Remote Control Viewer's three columns. */
 const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["← →", "column: sessions / turns / chat"],
@@ -158,7 +159,8 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["c", "copy Markdown"],
   ["a A", "next / previous subagent"],
   ["o", "list images and screenshots"],
-  ["1 2 3 Tab", "Remote Control Viewer / monitor / settings"],
+  ["1 – 4 Tab", "Remote Control / sessions / monitor / settings"],
+  RC_VIEWER_NEW_KEY,
   ["click wheel", "select, focus a column / scroll"],
   ["F5 ^R", "reload"],
   ["r", "restart with the version installed"],
@@ -166,7 +168,9 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["q", "quit"],
 ];
 /** The Remote Control Viewer's three views, in place of the six. */
-const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 2 3 Tab", "Remote Control Viewer / monitor / settings"];
+const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 – 4 Tab", "Remote Control / sessions / monitor / settings"];
+/** In the Remote Control Viewer's Sessions, k and the row above the list show the session in its Remote Control view. */
+const RC_VIEWER_SESSIONS_K: [string, string] = ["k ↑ top", "show it in Remote Control (1)"];
 /** Its Monitor reads every account: a picks one. */
 const RC_VIEWER_ACCOUNT_KEY: [string, string] = ["a", "account"];
 
@@ -237,8 +241,17 @@ export function InfoDialog({ layout, mode, cwd, path, gitRoot, oneSession = fals
             ...KEYS[mode]
               // The Remote Control Viewer's Monitor restarts it with r, as its first view does.
               .filter(([k]) => !VIEWER_KEYS.has(k) || (rcViewer && mode === "monitor" && k === "r"))
-              .flatMap((k) => (k[0] === "1 – 6" ? [rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS] : rcViewer && k[0] === "m" && mode === "monitor" ? [k, RC_VIEWER_ACCOUNT_KEY] : [k])),
+              .flatMap((k) =>
+                k[0] === "1 – 6"
+                  ? [rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS]
+                  : rcViewer && k[0] === "k ↑ top"
+                    ? [RC_VIEWER_SESSIONS_K]
+                    : rcViewer && k[0] === "m" && mode === "monitor"
+                      ? [k, RC_VIEWER_ACCOUNT_KEY]
+                      : [k],
+              ),
             ...(oneSession && mode === "chat" ? [VIEWER_ALT_KEY, VIEWER_LOCK_KEY] : []),
+            ...(rcViewer ? [RC_VIEWER_NEW_KEY] : []),
           ]
         : KEYS[mode]
   ).filter(([k]) => editor || k !== "e");

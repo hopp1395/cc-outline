@@ -281,7 +281,7 @@ describe("answering a remote session", () => {
     answered = true;
     await until(() => app.frame().includes("already answered in another app"));
     expect(app.frame()).not.toContain("Space choose");
-    await until(() => app.frame().includes("Enter send"));
+    await until(() => app.frame().includes("^J new line"));
     expect(posted).toEqual([]);
     app.unmount();
   });

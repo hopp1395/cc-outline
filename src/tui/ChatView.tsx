@@ -60,8 +60,8 @@ import { AttachmentsDialog } from "./AttachmentsDialog.js";
 import { useFavorites } from "./useFavorites.js";
 import { useListFilter } from "./useListFilter.js";
 import { usePositions } from "./usePositions.js";
-import { useSetting } from "./useSetting.js";
-import { isRcViewer, isViewShown, readSettings } from "../settings.js";
+import { useSetting, useSettings } from "./useSetting.js";
+import { isViewShown, readSettings } from "../settings.js";
 import { newList, updateTodos } from "../todos.js";
 import { TodoCreateDialog } from "./TodoCreateDialog.js";
 import { useSubagent, type Subagent } from "./useSubagent.js";
@@ -681,6 +681,7 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
   const [showAgents] = useSetting("showAgents");
   // Turns are kept oldest first; newest first only mirrors the list and its keys.
   const [order, setOrder] = useSetting("chatOrder");
+  const todoShown = isViewShown(useSettings(), "todo");
   const reversed = order === "newest-first";
   // The subagent shown instead of the answer (a), by its place among the turn's agents.
   const [agentIndex, setAgentIndex] = useState<number>();
@@ -1133,32 +1134,39 @@ export function ChatView({ cwd, path, transcript, layout, active, onPromptOpen, 
           <Text dimColor>No Claude Code session found for {cwd}</Text>
         )
       }
+      typing={scrollOnly}
       footer={
         flash ??
-        (agentPage ? [
+        // The keys are in the prompt line below: only what still reaches the chat from there (the line's own key line
+        // names Ctrl+↑↓, Alt+↑↓ and the Alt letters).
+        (scrollOnly ? [
+          { text: "PgUp/Dn scroll", priority: 3 },
+          ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
+          ...filter.footer,
+        ] : agentPage ? [
           { text: "↑↓ turn", priority: 4 },
           { text: "PgUp/Dn scroll", priority: 1 },
           { text: currentAgents.length > 1 ? "a/A agent" : "a agent", on: true },
           { text: toolsFooter(showTools), on: showTools !== "off", priority: 2 },
           { text: "h think", on: showThinking, priority: 2 },
         ] : [
-          { text: previewKeys ? "↑↓ scroll" : "↑↓ turn", priority: 4 },
+          ...(previewKeys ? [{ text: "↑↓ scroll", priority: 4 }] : turns.length > 0 ? [{ text: "↑↓ turn", priority: 4 }] : []),
           { text: "PgUp/Dn scroll", priority: 1 },
           ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
           // On a remote session's last turn, Enter sends to it.
-          { text: "↵ prompt", on: promptOpen },
+          ...(current || promptOpen ? [{ text: "↵ prompt", on: promptOpen }] : []),
           { text: "f follow", on: follow },
           ...filter.footer,
           orderFooter(order, "oldest-first"),
-          ...(marks ? markFooter(favorites.isMarked(current?.id), markedCount) : []),
+          ...(marks ? markFooter(favorites.isMarked(current?.id), markedCount, current !== undefined) : []),
           { text: toolsFooter(showTools), on: showTools !== "off", priority: 2 },
           { text: "h think", on: showThinking, priority: 2 },
           { text: "w wrap", on: wrap, priority: 2 },
-          { text: "c copy", priority: 2 },
-          { text: "T to-do", priority: 1 },
+          ...(current ? [{ text: "c copy", priority: 2 }] : []),
+          // Not where there is no Todo view to take the list (a session viewer, the Remote Control Viewer, viewTodo off).
+          ...(todoShown ? [{ text: "T to-do", priority: 1 }] : []),
           ...(items.length > 0 ? [{ text: `o ${plural(items.length, "attachment")}`, priority: 3 }] : []),
           ...(currentAgents.length > 0 ? [{ text: `a ${plural(currentAgents.length, "agent")}`, priority: 3 }] : []),
-          { text: isRcViewer() ? "1-3 view" : "1-6/tab view", priority: 1 },
         ])
       }
     />

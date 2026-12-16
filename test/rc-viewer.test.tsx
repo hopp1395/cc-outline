@@ -10,7 +10,7 @@ import { claimRcViewer, runningRcViewer, rcViewerFile, rcViewerStartFile } from 
 import { forgetOpens } from "../src/openGuard.js";
 import { MouseContext } from "../src/tui/mouse.js";
 import { openRcViewer } from "../src/open.js";
-import { DEFAULT_SETTINGS, isViewShown, RC_VIEWER_KEYS, rcViewerCutoff, rcViewerReadSince, rcViewerSettingsFile, readMainSettings, readSettings, setOwnSettings, updateSettings } from "../src/settings.js";
+import { DEFAULT_SETTINGS, defaultSettings, isViewShown, RC_VIEWER_KEYS, rcViewerCutoff, rcViewerReadSince, rcViewerSettingsFile, readMainSettings, readSettings, setOwnSettings, updateSettings } from "../src/settings.js";
 import { claudeDir, projectDir } from "../src/transcript/locate.js";
 import type { SessionSummary } from "../src/transcript/sessions.js";
 import type { RunningSession } from "../src/transcript/trash.js";
@@ -214,9 +214,28 @@ describe("the Remote Control Viewer's settings", () => {
     expect(own).toMatchObject({ showTools: "off", rcViewerTurnsWidth: "wide" });
     expect(own).not.toHaveProperty("remoteControl");
     expect(readMainSettings()).toMatchObject({ showTools: "full", remoteControl: true, rcViewerTurnsWidth: DEFAULT_SETTINGS.rcViewerTurnsWidth });
-    // Only its two views.
+    // Only its three views, whatever the project's viewer hides.
+    updateSettings({ viewSessions: false });
     expect(isViewShown(readSettings(), "git")).toBe(false);
     expect(isViewShown(readSettings(), "chat")).toBe(true);
+    expect(isViewShown(readSettings(), "sessions")).toBe(true);
+  });
+
+  it("keep what its Sessions view lists apart, every project at first, also where an older version wrote its file", () => {
+    updateSettings({ sessionsRange: "30d", sessionsFolders: "this", pinnedSessions: false });
+    // An older version's file, without the Sessions settings: they come from the project's viewer, the folders its own.
+    mkdirSync(dirname(rcViewerSettingsFile()), { recursive: true });
+    writeFileSync(rcViewerSettingsFile(), JSON.stringify({ showTools: "full" }));
+    setOwnSettings("rcViewer");
+    expect(readSettings()).toMatchObject({ showTools: "full", sessionsFolders: "all", sessionsRange: "30d", pinnedSessions: false });
+    expect(defaultSettings().sessionsFolders).toBe("all");
+    updateSettings({ sessionsRange: "today", sessionsFolders: "other" });
+    expect(readSettings()).toMatchObject({ sessionsRange: "today", sessionsFolders: "other" });
+    expect(readMainSettings()).toMatchObject({ sessionsRange: "30d", sessionsFolders: "this" });
+    // Its first start writes every project too.
+    rmSync(rcViewerSettingsFile());
+    expect(readSettings().sessionsFolders).toBe("all");
+    expect(JSON.parse(readFileSync(rcViewerSettingsFile(), "utf8"))).toMatchObject({ sessionsFolders: "all", sessionsRange: "30d" });
   });
 
   it("lists only its own settings, its widths among them, and its two resets", () => {
@@ -385,6 +404,38 @@ describe("the Remote Control Viewer's three columns", () => {
     }
   });
 
+  it("has a Sessions view (2) of every project, and shows a session there from Remote Control and back", async () => {
+    // Written in the same millisecond, the order would be the file system's: a's transcript is made older.
+    const a = session("s-a", "first work", 30, "Answer of a.");
+    utimesSync(a, new Date(Date.now() - 30 * 60_000), new Date(Date.now() - 30 * 60_000));
+    session("s-b", "second work", 10, "Answer of b.");
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    await until(() => view.frame().includes("Answer of b."));
+    expect(view.frame()).toContain("2 Sessions");
+    expect(view.frame()).toContain("4 Settings");
+    // Enter on the newest: its dialog ends with Sessions' options and "Show it in Sessions" (9), after "Start a new session in this folder".
+    await view.press("\r");
+    await until(() => view.frame().includes("Show it in Sessions"));
+    expect(view.frame()).toContain("Open its folder");
+    expect(view.frame()).toContain("Import sessions…");
+    expect(view.frame()).toContain("Start a new session in this folder");
+    await view.press("9");
+    // Sessions, of every project, with it selected and its preview beside it.
+    await until(() => view.frame().includes("⊞ Remote Control") && view.frame().includes("Changed files"));
+    expect(view.frame()).toContain("2 sessions · all");
+    expect(view.frame()).toContain("claude --resume s-b");
+    // ↓ selects the older one; k shows it in Remote Control.
+    await view.press("\u001b[B");
+    await until(() => view.frame().includes("claude --resume s-a"));
+    await view.press("k");
+    await until(() => view.frame().includes("Answer of a."));
+    expect(view.frame()).toContain("←→ sessions");
+    // 4: Settings, with Sessions' settings among the Remote Control Viewer's own.
+    await view.press("4");
+    await until(() => view.frame().includes("Reset"));
+    view.unmount();
+  });
+
   it("selects the session it was opened for, once the list has it", async () => {
     session("s-a", "first work", 30, "Answer of a.");
     session("s-b", "second work", 10, "Answer of b.");
@@ -485,7 +536,7 @@ describe("the Remote Control Viewer's Enter dialog", () => {
   };
 
   it("offers to make an idle session of this machine steerable, without selecting it", () => {
-    expect(ids({ ...base, canSteer: true })).toEqual(["switch", "prompt", "steer", "viewer", "rename", "copy"]);
+    expect(ids({ ...base, canSteer: true })).toEqual(["switch", "prompt", "steer", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
     expect(first({ ...base, canSteer: true })).toBe("prompt");
     // Only while it is idle, and only where it can be typed into.
     expect(ids({ ...base, state: "busy", canSteer: true })).not.toContain("steer");
@@ -494,11 +545,11 @@ describe("the Remote Control Viewer's Enter dialog", () => {
   });
 
   it("offers a session of this machine its terminal, a prompt and, while Claude works, stopping it", () => {
-    expect(ids(base)).toEqual(["switch", "prompt", "viewer", "rename", "copy"]);
+    expect(ids(base)).toEqual(["switch", "prompt", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
     expect(first(base)).toBe("prompt");
     // Working: its terminal comes first, so a slip of Enter stops nothing.
     const busy = { ...base, state: "busy" as const, running: { pid: 1, activity: "busy" as const } };
-    expect(ids(busy)).toEqual(["switch", "prompt", "interrupt", "viewer", "rename", "copy"]);
+    expect(ids(busy)).toEqual(["switch", "prompt", "interrupt", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
     expect(first(busy)).toBe("switch");
     // Waiting: its question or permission is answered in its terminal.
     const waiting = { ...base, state: "waiting" as const, promptBlocked: "Claude waits for you in its terminal" };
@@ -513,7 +564,7 @@ describe("the Remote Control Viewer's Enter dialog", () => {
 
   it("continues an ended session in a new window, or views it when its folder is gone", () => {
     const ended = { ...base, state: "ended" as const, running: undefined };
-    expect(ids(ended)).toEqual(["window", "viewer", "rename", "copy"]);
+    expect(ids(ended)).toEqual(["window", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
     expect(first(ended)).toBe("window");
     expect(first({ ...ended, folderMissing: true })).toBe("viewer");
     expect(first({ ...ended, terminal: false })).toBe("viewer");
@@ -522,7 +573,7 @@ describe("the Remote Control Viewer's Enter dialog", () => {
   it("answers a waiting session of this machine connected to claude.ai there, its terminal next", () => {
     const pending = { requestId: "r1", toolName: "Bash", toolUseId: "t1", input: { command: "ls" }, suggestions: [], needsInteraction: true, sequence: 1 };
     const waiting = { ...base, state: "waiting" as const, bridge: { control: true, pending } };
-    expect(ids(waiting)).toEqual(["answer", "switch", "prompt", "viewer", "rename", "copy"]);
+    expect(ids(waiting)).toEqual(["answer", "switch", "prompt", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
     expect(first(waiting)).toBe("answer");
     // Steer remote off: answered in its terminal.
     expect(first({ ...waiting, bridge: { control: false, pending } })).toBe("switch");
@@ -534,14 +585,26 @@ describe("the Remote Control Viewer's Enter dialog", () => {
   it("answers what a remote session waits for, and sends nothing while steer remote is off", () => {
     const pending = { requestId: "r1", toolName: "Bash", toolUseId: "t1", input: { command: "ls" }, suggestions: [], needsInteraction: true, sequence: 1 };
     const remote: RcViewerSituation = { state: "waiting", remote: { control: true, pending }, terminal: true, viewers: 0, command: "https://claude.ai/code/x", rename };
-    expect(ids(remote)).toEqual(["answer", "prompt", "interrupt", "viewer", "rename", "copy"]);
+    expect(ids(remote)).toEqual(["answer", "prompt", "interrupt", "viewer", "rename", "copy", "sessions"]);
     expect(first(remote)).toBe("answer");
     expect(rcViewerOptions(remote).options[0]!.label).toBe("Allow or deny Bash");
     const off = { ...remote, remote: { control: false, pending } };
     expect(first(off)).toBe("viewer");
     expect(rcViewerOptions(off).options[0]!.disabled).toContain("steer remote is off");
     expect(first({ ...remote, state: "idle", remote: { control: true } })).toBe("prompt");
-    expect(ids({ ...remote, state: "ended", remote: { control: true } })).toEqual(["viewer", "rename", "copy"]);
+    expect(ids({ ...remote, state: "ended", remote: { control: true } })).toEqual(["viewer", "rename", "copy", "sessions"]);
+  });
+
+  it("ends with what Sessions offers too, and shows a session in Sessions unless its list hides it", () => {
+    const accounts = { ...base, accounts: ["b@x"], folder: "~/proj" };
+    expect(ids(accounts)).toEqual(["switch", "prompt", "account", "viewer", "folder", "rename", "export", "import", "copy", "sessions"]);
+    const option = (s: RcViewerSituation, id: string) => rcViewerOptions(s).options.find((o) => o.id === id)!;
+    expect(option(accounts, "folder").detail).toBe("~/proj");
+    expect(option(accounts, "import").detail).toBe("from a cco-session-export zip into a project you choose");
+    // Another account's: what works on this account's folder is greyed out.
+    expect(option({ ...accounts, foreign: true }, "export").disabled).toBe("only for sessions of this account");
+    expect(option(base, "sessions")).toMatchObject({ label: "Show it in Sessions", disabled: undefined });
+    expect(option({ ...base, sessionsHidden: "the filter of Sessions (a) hides it" }, "sessions").disabled).toBe("the filter of Sessions (a) hides it");
   });
 
   it("offers renaming as renamePlan says, greyed out with its reason", () => {
@@ -630,7 +693,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("What to do with this session?"));
     expect(view.frame()).toContain("Bring its terminal to the front");
     await view.press("\r");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("hello a");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
@@ -653,7 +716,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     expect(view.frame()).not.toContain("draft of a");
     // Space from the sessions column gives the line the keys.
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     await view.press("hello b");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(4);
@@ -672,7 +735,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("draft of a"));
     // A click on the line gives it the keys too.
     await view.click(10, size.rows - 2);
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("draft of a");
     view.unmount();
   });
@@ -683,19 +746,19 @@ describe("the Remote Control Viewer's prompt line", () => {
     updateSettings({ promptLock: true });
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     // Locked from the start: the line has the keys, its frame shows the lock, the help line says how to unlock.
-    await until(() => view.frame().includes("answer of first work") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("answer of first work") && view.frame().includes("^J new line"));
     expect(view.frame()).toContain("─ 🔒 ─");
     expect(view.frame()).toContain("Alt+l lock");
     // Tab and Esc on the empty line do not leave it, and its key help offers no way out.
     await view.press("\u001b");
     await view.press("\t");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).not.toContain("Esc chat");
     // A click on the other session selects it; the keys stay in the line, which sends to it.
     const row = view.frame().split("\n").findIndex((l) => l.includes("second work"));
     await view.click(20, row + 1);
     await until(() => view.frame().includes("answer of second work"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("hello b");
     await view.press("\r");
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(2);
@@ -708,7 +771,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.click(20, row + 1);
     await until(() => view.frame().includes("What to do with this session?"));
     await view.press("\u001b");
-    await until(() => !view.frame().includes("What to do with this session?") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("What to do with this session?") && view.frame().includes("^J new line"));
     // Alt+L unlocks: the lock goes, and Tab gives the keys to the chat again.
     await view.press("\u001bl");
     await until(() => !view.frame().includes("🔒"));
@@ -717,7 +780,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await until(() => view.frame().includes("Space or a click"));
     // l outside the line locks it again, and the keys go back to it.
     await view.press("l");
-    await until(() => view.frame().includes("🔒") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("🔒") && view.frame().includes("^J new line"));
     view.unmount();
     updateSettings({ promptLock: false });
   });
@@ -757,14 +820,14 @@ describe("the Remote Control Viewer's prompt line", () => {
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     await until(() => view.frame().includes("went on") && view.frame().includes("ended work"));
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
 
     // Ctrl+↑: the turn before, the keys still in the line; Ctrl+End the newest, Ctrl+Home the first.
     await view.press("\u001b[1;5A");
     await until(() => view.frame().includes("answer of first work"));
     expect(view.frame()).not.toContain("went on");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("\u001b[1;5F");
     await until(() => view.frame().includes("went on"));
     await view.press("\u001b[1;5H");
@@ -782,7 +845,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("draft of a");
     await view.press("\u001b[1;2B");
     await until(() => view.frame().includes("answer of second work"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).not.toContain("draft of a");
     // The ended one (Shift+End: the last) takes no prompt: the line says why and keeps the keys, typing goes nowhere.
     await view.press("\u001b[1;2F");
@@ -791,11 +854,11 @@ describe("the Remote Control Viewer's prompt line", () => {
     expect(view.frame()).toContain("Tab chat  ⇧↑↓ session  ^↑↓ turn  Alt↑↓ scroll");
     await view.press("zz");
     await view.press("\u001b[1;2A");
-    await until(() => view.frame().includes("answer of second work") && view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("answer of second work") && view.frame().includes("^J new line"));
     expect(view.frame()).not.toContain("zz");
     await view.press("\u001b[1;2H");
     await until(() => view.frame().includes("draft of a"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     view.unmount();
   });
 
@@ -864,7 +927,7 @@ describe("the Remote Control Viewer's prompt line", () => {
 
     // The prompt line: the key help says so; Alt+o and Alt+n act, an unused Alt key types nothing, the keys stay.
     await view.press(" ");
-    await until(() => view.frame().includes("Enter send"));
+    await until(() => view.frame().includes("^J new line"));
     expect(view.frame()).toContain("Alt+key view keys");
     await view.press("ab");
     await view.press("\u001bn");
@@ -873,7 +936,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("\u001b1");
     await view.press("c");
     await until(() => view.frame().includes("abc"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     await view.press("\u001bt");
     await expect.poll(() => readSettings().showTools).not.toBe(tools);
 
@@ -886,7 +949,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     await view.press("d");
     await until(() => view.frame().includes("abcd"));
     expect(view.frame()).not.toContain("zq");
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     updateSettings({ showTools: tools });
     view.unmount();
   });
@@ -921,7 +984,7 @@ describe("the Remote Control Viewer's prompt line", () => {
     // q is a letter of the prompt here, not quitting.
     await view.press("q");
     await view.press("\u0013");
-    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("^J new line"));
     expect(view.frame()).toContain(`look at "${shot}"q`);
     expect(view.frame()).not.toContain("go along");
     await view.press("\r");
@@ -1110,7 +1173,7 @@ describe("answering a remote session in the Remote Control Viewer", () => {
     await until(() => view.frame().includes("Prompt for Claude Code · ◈ rc-test"));
     expect(view.frame()).toContain("Into the prompt line (Enter sends); images uploaded.");
     await view.press("\u0013");
-    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("Enter send"));
+    await until(() => !view.frame().includes("Prompt for Claude Code") && view.frame().includes("^J new line"));
     // The placeholder stays in the text; only the image it names goes along.
     expect(view.frame()).toContain("what is [Image #1]?");
     expect(view.frame()).toContain("⎘ [Image #1] go along");

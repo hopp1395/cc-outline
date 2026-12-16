@@ -830,17 +830,17 @@ export function GitView({ cwd, layout, active, onFileOpen, onTyping }: Props) {
       }
       preview={preview}
       footer={flash ?? [
-        { text: "↑↓ file", priority: 4 },
+        ...(items.length > 0 ? [{ text: "↑↓ file", priority: 4 }] : []),
         { text: "PgUp/Dn scroll", priority: 1 },
         ...(wrap ? [] : [{ text: "Alt←→ side", priority: 4 }]),
-        { text: "^↵ file", on: showFile },
-        { text: onLoadMore ? "↵ more" : "↵ open", priority: 1 },
-        ...markFooter(currentFile !== undefined && favorites.isMarked(current?.key), markedCount),
+        // A repository's separator has no diff of its own: no whole file, no hunks, no mark.
+        ...(currentFile || showFile ? [{ text: "^↵ file", on: showFile }] : []),
+        ...(onLoadMore ? [{ text: "↵ more", priority: 1 }] : current ? [{ text: "↵ open", priority: 1 }] : []),
+        ...markFooter(currentFile !== undefined && favorites.isMarked(current?.key), markedCount, currentFile !== undefined),
         ...filter.footer,
-        { text: showFile ? "[/] change" : "[/] hunk" },
+        ...(currentFile ? [{ text: showFile ? "[/] change" : "[/] hunk" }] : []),
         { text: "w wrap", on: wrap, priority: 2 },
         { text: "F5 git", priority: 2 },
-        { text: "1-6/tab view", priority: 1 },
       ]}
     />
     {filter.dialog}

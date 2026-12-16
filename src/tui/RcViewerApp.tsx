@@ -1,6 +1,10 @@
 import { Box, useApp, useInput, useStdout, useWindowSize } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isListFold, readSettings, updateSettings, type ColumnWidth } from "../settings.js";
+import { otherAccounts } from "../accountContinue.js";
+import { claudeDir } from "../transcript/locate.js";
+import type { SessionSummary } from "../transcript/sessions.js";
+import { sessionKey, sessionsListHides, SessionsView, type SessionsInRcViewer } from "./SessionsView.js";
 import { TIMING } from "../timing.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { DevSwitchDialog } from "./DevSwitchDialog.js";
@@ -11,7 +15,8 @@ import { InfoDialog, type InfoPage } from "./InfoDialog.js";
 import { RcViewerView } from "./RcViewerView.js";
 import { readRcViewerRequest, type RcViewerSelect } from "../rcViewer/registry.js";
 import { reopenRcViewer } from "../open.js";
-import { AccountAvatarContext, AccountBadgeContext, DevContext, RC_VIEWER_TABS, rcViewerLayout, layoutOf, ScreenNoticeContext, tabAt, TabSetContext, type Mode } from "./layout.js";
+import { AccountAvatarContext, AccountBadgeContext, DevContext, RC_VIEWER_TABS, rcViewerLayout, layoutOf, ScreenNoticeContext, tabActionAt, tabAt, TabSetContext, type Mode } from "./layout.js";
+import { NewSessionHost, type NewSessionFrom } from "./useNewSession.js";
 import { detailFold, stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MonitorView } from "./MonitorView.js";
 import { MouseContext, parseMouse, useMouseReporting } from "./mouse.js";
@@ -36,15 +41,16 @@ export function restartLines(root: string, unsent: number): string[] {
   return lines;
 }
 
-/** The Remote Control Viewer's views: its three columns (in the chat's place), the Monitor of every account and its own settings. */
-const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "monitor", "3": "settings" };
-/** Its views in the order of `Tab`. */
-const RC_VIEWER_MODES: Mode[] = ["chat", "monitor", "settings"];
-
-/** The views with one list whose width `<` `>` `|` change here, and their settings; the columns take those keys themselves. */
-const RC_VIEWER_LIST_WIDTHS = { monitor: "monitorListWidth", settings: "settingsListWidth" } as const;
-type ListView = keyof typeof RC_VIEWER_LIST_WIDTHS;
-const isListView = (m: Mode): m is ListView => m in RC_VIEWER_LIST_WIDTHS;
+/** The Remote Control Viewer's views: its three columns (in the chat's place), the sessions of every project, the Monitor of every account and its own settings. */
+const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "sessions", "3": "monitor", "4": "settings" };
+/** The key of the tab that starts a new session (a dialog over the view shown, as Ctrl+N). */
+const RC_VIEWER_NEW_SESSION_KEY = RC_VIEWER_TABS.find((t) => t.action === "new-session")!.key;
+/** Tab goes through them in this order. */
+const RC_VIEWER_ORDER: Mode[] = ["chat", "sessions", "monitor", "settings"];
+/** The views whose list width `<` `>` `|` change here, and their settings (the Remote Control view's columns take those keys themselves). */
+const WIDTH_KEY = { sessions: "sessionsListWidth", monitor: "monitorListWidth", settings: "settingsListWidth" } as const;
+type WidthView = keyof typeof WIDTH_KEY;
+const isWidthView = (m: Mode): m is WidthView => m in WIDTH_KEY;
 
 /**
  * Where the Remote Control Viewer keeps its Monitor's positions and marked days (as a project's in `positions.json` and
@@ -103,7 +109,13 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   // r and Reset: restart: asked first like q, and always while a prompt line has a draft not sent (the count when asked).
   const [restartAsked, setRestartAsked] = useState<number>();
   const unsent = useRef<UnsentDrafts>({}).current;
-  const blocked = infoOpen || quitAsked || restartAsked !== undefined || devOpen || progress.host.open;
+  // 9, a click on its tab, Ctrl+N and the Enter dialog's option: a new session, from the folder and account of the session
+  // selected in the Remote Control view (reported by it); once started, that view selects it.
+  const [newSession, setNewSession] = useState<NewSessionFrom & { at: number; direct?: boolean }>();
+  const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const selected = useRef<NewSessionFrom>({});
+  const askNewSession = () => setNewSession({ ...selected.current, at: Date.now() });
+  const blocked = infoOpen || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen;
   const mouseFor = (m: Mode) => mouse && mode === m && !blocked && !modal;
   const quit = () => (confirmQuit ? setQuitAsked(true) : exit());
   // The restart: says so for a moment, then a new one starts in this window with the CLI on disk now, once this one has exited.
@@ -144,8 +156,24 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     if (!copySelection.current?.()) setNotice({ text: "Ctrl+C does not quit: q does" });
   }), []);
 
-  // F5 reloads the shown view: the Remote Control Viewer reads every session again, the Monitor every transcript, Settings its file.
-  const [reloads, setReloads] = useState({ chat: 0, monitor: 0, settings: 0 });
+  // The Sessions view (2): which sessions the Remote Control view lists (for its "Show it in Remote Control"), and a session to
+  // select there ("Show it in Sessions").
+  const [rcListed, setRcListed] = useState<ReadonlySet<string>>(() => new Set());
+  const [sessionsSelect, setSessionsSelect] = useState<{ key: string; at: number }>();
+  const showInRemoteControl = (s?: SessionSummary) => {
+    if (s) setRequest({ ...(s.remote ? { id: s.id, remote: true } : { id: s.id, configDir: s.account ?? claudeDir() }), at: Date.now() });
+    setMode("chat");
+  };
+  const sessionsHost: SessionsInRcViewer = { show: showInRemoteControl, listed: rcListed, select: sessionsSelect };
+  const showInSessions = (s: SessionSummary) => {
+    setSessionsSelect({ key: sessionKey(s), at: Date.now() });
+    setMode("sessions");
+  };
+  const others = otherAccounts(account.accounts).map((a) => a.dir);
+  const sessionsHides = (s: SessionSummary, running: Parameters<typeof sessionsListHides>[5]) => sessionsListHides(s, settings, claudeDir(), others, process.cwd(), running);
+
+  // F5 reloads the shown view: the Remote Control Viewer reads every session again, Sessions its list, the Monitor every transcript, Settings its file.
+  const [reloads, setReloads] = useState({ chat: 0, sessions: 0, monitor: 0, settings: 0 });
   const [reloading, setReloading] = useState<{ mode: Mode; done: boolean }>();
   const finishReload = useCallback((m: Mode) => setReloading((r) => (r?.mode === m && !r.done ? { mode: m, done: true } : r)), []);
   useEffect(() => {
@@ -156,30 +184,30 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   const reload = () => {
     if (reloading && !reloading.done) return;
     stdout.write(REDRAW);
-    const m = mode === "settings" || mode === "monitor" ? mode : "chat";
+    const m = mode === "settings" || mode === "sessions" || mode === "monitor" ? mode : "chat";
     setReloads((r) => ({ ...r, [m]: r[m] + 1 }));
     setReloading({ mode: m, done: false });
   };
   useReloadKey(reload, !(modal || typing || blocked));
-  const reloadOf = (m: "chat" | "monitor" | "settings") => ({
+  const reloadOf = (m: "chat" | "sessions" | "monitor" | "settings") => ({
     count: reloads[m],
     status: reloading?.mode === m ? (reloading.done ? ("done" as const) : ("loading" as const)) : undefined,
     done: () => finishReload(m),
   });
 
-  // The Monitor's and Settings' list width: < > | as in the viewer. The Monitor's table opened from the full list shows over the window.
-  const [folds, setFolds] = useState<Record<ListView, FoldState>>({ monitor: UNFOLDED, settings: UNFOLDED });
+  // The list width of Sessions, the Monitor and Settings: < > | as in the viewer. The Monitor's table opened from the full list shows over the window.
+  const [folds, setFolds] = useState<Record<WidthView, FoldState>>({ sessions: UNFOLDED, monitor: UNFOLDED, settings: UNFOLDED });
   const tableOpen = useRef(false);
-  const before = useRef<Partial<Record<ListView, ColumnWidth>>>({});
-  for (const m of Object.keys(RC_VIEWER_LIST_WIDTHS) as ListView[]) {
-    const width = settings[RC_VIEWER_LIST_WIDTHS[m]];
-    if (!isListFold(width)) before.current[m] = width;
+  const before = useRef<Partial<Record<WidthView, ColumnWidth>>>({});
+  for (const view of Object.keys(WIDTH_KEY) as WidthView[]) {
+    const width = settings[WIDTH_KEY[view]];
+    if (!isListFold(width)) before.current[view] = width;
   }
-  const changeWidth = (m: ListView, input: string) => {
-    const key = RC_VIEWER_LIST_WIDTHS[m];
+  const changeWidth = (view: WidthView, input: string) => {
+    const key = WIDTH_KEY[view];
     const width = readSettings()[key];
-    const next = input === "|" ? toggleFold(width, folds[m], before.current[m]) : stepFold(width, folds[m], input === "<" ? -1 : 1);
-    setFolds((f) => ({ ...f, [m]: next.state }));
+    const next = input === "|" ? toggleFold(width, folds[view], before.current[view]) : stepFold(width, folds[view], input === "<" ? -1 : 1);
+    setFolds((f) => ({ ...f, [view]: next.state }));
     if (next.width !== width) updateSettings({ [key]: next.width });
     setNotice({ text: `width: ${next.width}` });
   };
@@ -190,7 +218,9 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   }, []);
 
   useInput((input, key) => {
-    if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open) return;
+    // Ctrl+N from every view, also while a prompt line or a filter has the keys; not while a dialog is open.
+    if (key.ctrl && input === "n" && !modal && !blocked) return askNewSession();
+    if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen) return;
     if (infoOpen) {
       if (input === "i" || key.escape) setInfoOpen(false);
       else if (input === "q") quit();
@@ -202,6 +232,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
       const click = parseMouse(input).find((e) => e.kind === "click" && e.y === 0);
       const view = click && tabAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS);
       if (view && view !== mode) setMode(view);
+      else if (click && tabActionAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS) === "new-session") askNewSession();
       return;
     }
     if (mode === "chat" && claimed && (key.tab || input === "i")) return;
@@ -209,12 +240,13 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     else if (input === "i") {
       setInfoPage("keys");
       setInfoOpen(true);
-    } else if (key.tab) setMode((m) => RC_VIEWER_MODES[(RC_VIEWER_MODES.indexOf(m) + (key.shift ? RC_VIEWER_MODES.length - 1 : 1)) % RC_VIEWER_MODES.length]);
+    } else if (key.tab) setMode((m) => RC_VIEWER_ORDER[(RC_VIEWER_ORDER.indexOf(m) + (key.shift ? RC_VIEWER_ORDER.length - 1 : 1)) % RC_VIEWER_ORDER.length]!);
     else if (RC_VIEWER_VIEW_KEYS[input]) setMode(RC_VIEWER_VIEW_KEYS[input]);
+    else if (input === RC_VIEWER_NEW_SESSION_KEY) askNewSession();
     // r restarts like Reset's entry (Settings keeps r for back to the default); Ctrl+R reloads.
     else if (input === "r" && !key.ctrl && mode !== "settings") restart();
-    // The Remote Control Viewer's columns take ← → < > | themselves; the Monitor and Settings have one list.
-    else if (isListView(mode) && (input === "<" || input === ">" || input === "|")) changeWidth(mode, input);
+    // The Remote Control Viewer's columns take ← → < > | themselves; Sessions, the Monitor and Settings have one list each.
+    else if (isWidthView(mode) && (input === "<" || input === ">" || input === "|")) changeWidth(mode, input);
   });
 
   return (
@@ -242,6 +274,28 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
               request={request}
               onClaimKeys={setClaimed}
               unsent={unsent}
+              onShowInSessions={showInSessions}
+              sessionsHides={sessionsHides}
+              onListed={setRcListed}
+              onSelected={(from) => {
+                selected.current = from;
+              }}
+              onNewSession={(from) => setNewSession({ ...from, at: Date.now(), direct: true })}
+            />
+          </MouseContext.Provider>
+          </ReloadContext.Provider>
+        </Box>
+        <Box display={mode === "sessions" ? "flex" : "none"}>
+          <ReloadContext.Provider value={reloadOf("sessions")}>
+          <MouseContext.Provider value={mouseFor("sessions")}>
+            <SessionsView
+              cwd={process.cwd()}
+              layout={layoutOf(columns, rows, settings.sessionsListWidth, folds.sessions.drilled)}
+              visible={mode === "sessions"}
+              active={mode === "sessions" && !blocked}
+              onModal={setModal}
+              onTyping={setTyping}
+              rcViewer={sessionsHost}
             />
           </MouseContext.Provider>
           </ReloadContext.Provider>
@@ -284,6 +338,16 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
           />
         )}
         {devOpen && <DevSwitchDialog layout={dialogLayout} root={packageRoot()} onClose={() => setDevOpen(false)} />}
+        <NewSessionHost
+          layout={dialogLayout}
+          notify={notify}
+          request={newSession}
+          onOpen={setNewSessionOpen}
+          onStarted={(id, configDir) => {
+            setRequest({ id, configDir, at: Date.now() });
+            setMode("chat");
+          }}
+        />
         {progress.dialog}
       </Box>
     </DevContext.Provider>

@@ -74,9 +74,20 @@ export function FilterDialog({
       <Text> </Text>
       <Text wrap="truncate">
         <Text color="yellow">Enter</Text> keep{"  "}
-        <Text color="yellow">Esc</Text> cancel{"  "}
-        <Text color="yellow">↑↓</Text> select{"  "}
-        <Text color="yellow">^U</Text> clear
+        <Text color="yellow">Esc</Text> cancel
+        {/* Only what does something: a match to select, text to clear. */}
+        {shown > 0 && (
+          <>
+            {"  "}
+            <Text color="yellow">↑↓</Text> select
+          </>
+        )}
+        {line.text !== "" && (
+          <>
+            {"  "}
+            <Text color="yellow">^U</Text> clear
+          </>
+        )}
       </Text>
       <Text dimColor wrap="truncate">
         words must all match · * any text · ? _ one character

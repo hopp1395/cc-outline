@@ -58,7 +58,7 @@ describe("Esc in the prompt line", () => {
     await until(() => !view.frame().includes("half a thought"));
     expect(notices).toContain("draft cleared · ↑ brings it back");
     // The line keeps the keys; empty, its Esc hands them to the chat.
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).toContain("Esc chat");
     await view.press(UP);
     await until(() => view.frame().includes("› half a thought"));
@@ -85,7 +85,7 @@ describe("Esc in the prompt line", () => {
     await view.press("typed fast");
     await view.press(ESC + ESC);
     await until(() => !view.frame().includes("typed fast"));
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     view.unmount();
   });
 
@@ -118,7 +118,7 @@ describe("Esc in the prompt line", () => {
     await view.press(ESC + ESC);
     await tick();
     expect(run.interrupts()).toBe(1);
-    expect(view.frame()).toContain("Enter send");
+    expect(view.frame()).toContain("^J new line");
     expect(view.frame()).toContain("› go on with the tests");
     // Later, Esc stops it again.
     await tick(TIMING.escTwice + 50);

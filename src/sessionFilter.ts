@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from "node:path";
-import { ACCOUNT_DIRS_SEPARATOR, DEFAULT_SETTINGS, type SessionsBackground, type SessionsFolders, type SessionsRemote, type Settings } from "./settings.js";
+import { ACCOUNT_DIRS_SEPARATOR, DEFAULT_SETTINGS, defaultSettings, type SessionsBackground, type SessionsFolders, type SessionsRemote, type Settings } from "./settings.js";
 import { projectSlug } from "./transcript/locate.js";
 import type { SessionBackground, SessionSummary } from "./transcript/sessions.js";
 
@@ -50,7 +50,7 @@ export function filterSettings(filter: SessionFilter, own: string, others: strin
 /** Whether `filter` lists other folders, other accounts or limits the background sessions: a in the help line is shown on. */
 export function filterIsSet(filter: SessionFilter, own: string): boolean {
   return (
-    filter.folders !== DEFAULT_SETTINGS.sessionsFolders ||
+    filter.folders !== defaultSettings().sessionsFolders ||
     filter.background !== DEFAULT_SETTINGS.sessionsBackground ||
     filter.remote !== DEFAULT_SETTINGS.sessionsRemote ||
     filter.accounts.length !== 1 ||
