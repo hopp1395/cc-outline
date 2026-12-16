@@ -371,8 +371,8 @@ export const isSessionViewerKey = (key: string): key is SessionViewerKey => (SES
 
 /**
  * The settings the Remote Control Viewer (`cco rc-viewer`) keeps for itself: how its chat looks and how it is used, like a viewer of
- * one session, its two list widths, how far back it lists ended sessions, and what its Sessions view lists and how. It has no
- * compact view: three columns need the width.
+ * one session, its two list widths, how far back it lists ended sessions, what its Sessions view lists and how, and its Monitor's
+ * list. It has no compact view: three columns need the width.
  */
 export const RC_VIEWER_KEYS = [
   "showTools",
@@ -390,6 +390,8 @@ export const RC_VIEWER_KEYS = [
   "sessionsRange",
   "sessionsListWidth",
   "pinnedSessions",
+  "monitorListWidth",
+  "monitorRange",
   "settingsListWidth",
   "mouse",
   "marquee",

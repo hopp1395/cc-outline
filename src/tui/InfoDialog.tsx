@@ -159,7 +159,7 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["c", "copy Markdown"],
   ["a A", "next / previous subagent"],
   ["o", "list images and screenshots"],
-  ["1 2 3 Tab", "Remote Control / sessions / settings"],
+  ["1 – 4 Tab", "Remote Control / sessions / monitor / settings"],
   RC_VIEWER_NEW_KEY,
   ["click wheel", "select, focus a column / scroll"],
   ["F5 ^R", "reload"],
@@ -168,9 +168,11 @@ const RC_VIEWER_INFO_KEYS: [string, string][] = [
   ["q", "quit"],
 ];
 /** The Remote Control Viewer's three views, in place of the six. */
-const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 2 3 Tab", "Remote Control / sessions / settings"];
+const RC_VIEWER_VIEW_KEYS: [string, string] = ["1 – 4 Tab", "Remote Control / sessions / monitor / settings"];
 /** In the Remote Control Viewer's Sessions, k and the row above the list show the session in its Remote Control view. */
 const RC_VIEWER_SESSIONS_K: [string, string] = ["k ↑ top", "show it in Remote Control (1)"];
+/** Its Monitor reads every account: a picks one. */
+const RC_VIEWER_ACCOUNT_KEY: [string, string] = ["a", "account"];
 
 /** The keys a viewer of one session does not have. */
 const VIEWER_KEYS = new Set(["Tab → ⇧Tab ←", "p", "r"]);
@@ -236,7 +238,18 @@ export function InfoDialog({ layout, mode, cwd, path, gitRoot, oneSession = fals
       ? RC_VIEWER_INFO_KEYS
       : oneSession || rcViewer
         ? [
-            ...KEYS[mode].filter(([k]) => !VIEWER_KEYS.has(k)).map((k) => (k[0] === "1 – 6" ? (rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS) : rcViewer && k[0] === "k ↑ top" ? RC_VIEWER_SESSIONS_K : k)),
+            ...KEYS[mode]
+              // The Remote Control Viewer's Monitor restarts it with r, as its first view does.
+              .filter(([k]) => !VIEWER_KEYS.has(k) || (rcViewer && mode === "monitor" && k === "r"))
+              .flatMap((k) =>
+                k[0] === "1 – 6"
+                  ? [rcViewer ? RC_VIEWER_VIEW_KEYS : VIEWER_VIEW_KEYS]
+                  : rcViewer && k[0] === "k ↑ top"
+                    ? [RC_VIEWER_SESSIONS_K]
+                    : rcViewer && k[0] === "m" && mode === "monitor"
+                      ? [k, RC_VIEWER_ACCOUNT_KEY]
+                      : [k],
+              ),
             ...(oneSession && mode === "chat" ? [VIEWER_ALT_KEY, VIEWER_LOCK_KEY] : []),
             ...(rcViewer ? [RC_VIEWER_NEW_KEY] : []),
           ]

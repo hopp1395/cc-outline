@@ -1,5 +1,8 @@
 import { Text, useInput } from "ink";
+import { basename } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
+import stringWidth from "string-width";
+import { avatarOfAccount, barColorOfAccount, type Account, type AccountColorName, type AccountColorSetting } from "../account.js";
 import { barChart, bucketMinutes, CHART_AXIS_WIDTH } from "../monitor/chart.js";
 import {
   bucketIndex,
@@ -17,6 +20,8 @@ import {
   waitOf,
   dayKey,
   measuredSince,
+  ofAccount,
+  accountsByRecency,
   type Bucket,
   type Measurements,
 } from "../monitor/responses.js";
@@ -40,6 +45,10 @@ import {
   type Layout,
 } from "./layout.js";
 import { useSetting } from "./useSetting.js";
+import { isRcViewer } from "../settings.js";
+import { claudeDir } from "../transcript/locate.js";
+import { avatarBadge } from "./SettingsView.js";
+import { useAccountState, type AccountState } from "./useAccount.js";
 import { bodyHeightBelow, fitHeader, Preview } from "./Preview.js";
 import { useFavorites } from "./useFavorites.js";
 import { useReload } from "./reload.js";
@@ -58,6 +67,11 @@ interface Props {
   onTableOpen?: (open: boolean) => void;
   /** The filter dialog opened or closed. */
   onTyping?: (typing: boolean) => void;
+  /**
+   * Reads the transcripts of every account found (the Remote Control Viewer's Monitor), not only of this process's
+   * config folder: `a` picks one of them, and the table marks each response with its account while all are shown.
+   */
+  allAccounts?: boolean;
 }
 
 /** What the chart shows; v steps through them. */
@@ -73,6 +87,8 @@ const VALUE_KEYS: Record<Value, string> = { speed: "speed", wait: "wait", count:
 
 /** All models together, as a choice of m. */
 const ALL = "all models";
+/** All accounts together, as a choice of a. */
+const ALL_ACCOUNTS = "all accounts";
 const REFRESH_MS = 3000;
 
 /** "opus-5-5" for "claude-opus-5-5". */
@@ -108,8 +124,8 @@ function dayText(day: string, models: Set<string> | undefined): FilterText {
  * `since`, only transcripts written since then are read, and only the
  * responses since then are returned.
  */
-function useMeasurements(visible: boolean, since: number | undefined) {
-  const index = useRef(new ResponseIndex());
+function useMeasurements(visible: boolean, since: number | undefined, accounts?: () => string[]) {
+  const index = useRef(new ResponseIndex(accounts));
   const reload = useReload();
   const loaded = useRef(reload.count);
   const [data, setData] = useState<Measurements>();
@@ -120,7 +136,7 @@ function useMeasurements(visible: boolean, since: number | undefined) {
     if (!visible) return;
     const fresh = reload.count !== loaded.current;
     loaded.current = reload.count;
-    if (fresh) index.current = new ResponseIndex();
+    if (fresh) index.current = new ResponseIndex(accounts);
     let cancelled = false;
     let busy = false;
     let reloading = fresh;
@@ -238,25 +254,67 @@ function dayFigures(data: Measurements, day: string, model: string | undefined, 
 
 const hhmmss = (at: number) => new Date(at).toTimeString().slice(0, 8);
 
+/** The account of the config folder `dir`, among those found. */
+const accountOf = (dir: string, state: AccountState): Account | undefined => state.accounts.find((a) => a.dir === dir);
+
+/** What names the config folder `dir`: its account's email (an API profile's label), else the folder's name. */
+const accountName = (dir: string, state: AccountState) => accountOf(dir, state)?.email ?? basename(dir);
+
+/** What the table marks a response of `dir` with: its account's avatar on its colour, else the first letter of its name. */
+export function accountMark(dir: string, state: AccountState, color: AccountColorSetting, avatar: string): { text: string; color?: AccountColorName } {
+  const account = accountOf(dir, state);
+  const text = (account && avatarOfAccount(account, state, avatar)) || (account?.email ?? basename(dir).replace(/^\./, "")).charAt(0).toUpperCase() || "?";
+  const bar = account ? barColorOfAccount(account, state, color) : "gray";
+  return bar === "gray" ? { text } : { text, color: bar };
+}
+
+/** The marks of the accounts as cells of `width` columns, by config folder. */
+function markCells(dirs: string[], state: AccountState, color: AccountColorSetting, avatar: string): { cell: (dir: string | undefined) => string; width: number } {
+  const marks = new Map(dirs.map((d) => [d, accountMark(d, state, color, avatar)]));
+  const width = Math.max(4, ...[...marks.values()].map((m) => stringWidth(m.text) + 2));
+  return {
+    width,
+    cell: (dir) => {
+      const mark = dir === undefined ? undefined : marks.get(dir);
+      if (!mark) return " ".repeat(width);
+      const pad = " ".repeat(width - stringWidth(mark.text) - 2);
+      return mark.color ? `${avatarBadge(mark.text, mark.color)}${pad}` : `${dim(` ${mark.text} `)}${pad}`;
+    },
+  };
+}
+
 /** Column headings and rows of the table of the day's responses and errors, oldest first. */
-function responseTable(data: Measurements, day: string, model: string | undefined, minutes: number, typical: Bucket[]) {
+function responseTable(
+  data: Measurements,
+  day: string,
+  model: string | undefined,
+  minutes: number,
+  typical: Bucket[],
+  marks?: { cell: (dir: string | undefined) => string; width: number },
+) {
   const rs = dayResponses(data, day, model);
   const modelWidth = Math.min(16, Math.max(5, ...rs.map((r) => shortModel(r.model).length)));
   const cell = (s: string, width: number) => s.padStart(width);
   const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  const heading = `Time      ${"Model".padEnd(modelWidth)}  ${cell("Wait", 7)}  ${cell("Took", 7)}  ${cell("Tokens", 6)}  ${cell("tok/s", 5)}  ${cell("Index", 5)}`;
+  // While all accounts are shown, a column with the account of each row after the time.
+  const mark = (dir: string | undefined) => (marks ? `${marks.cell(dir)}  ` : "");
+  const heading = `Time      ${marks ? `${"Acct".padEnd(marks.width)}  ` : ""}${"Model".padEnd(modelWidth)}  ${cell("Wait", 7)}  ${cell("Took", 7)}  ${cell("Tokens", 6)}  ${cell("tok/s", 5)}  ${cell("Index", 5)}`;
   const rows = [
     ...rs.map((r) => {
       const timed = measurable(r);
       const score = timed ? scoreOf({ speed: speedOf(r), wait: waitOf(r) }, typical[bucketIndex(r.start, minutes)]) : undefined;
-      const values = `${hhmmss(r.start)}  ${truncate(shortModel(r.model), modelWidth).padEnd(modelWidth)}  ${cell(secs(r.first - r.start), 7)}  ${cell(
+      const values = `${truncate(shortModel(r.model), modelWidth).padEnd(modelWidth)}  ${cell(secs(r.first - r.start), 7)}  ${cell(
         secs(r.end - r.start),
         7,
       )}  ${cell(String(r.outputTokens), 6)}  ${cell(timed ? speedOf(r).toFixed(0) : "–", 5)}  `;
-      // Responses too short to time are dimmed; they only count.
-      return { at: r.start, line: timed ? `${values}${scoreText(score, 5)}` : dim(`${values}${cell("–", 5)}`) };
+      // Responses too short to time are dimmed; they only count. The account's mark keeps its colour.
+      const time = `${hhmmss(r.start)}  `;
+      return {
+        at: r.start,
+        line: timed ? `${time}${mark(r.account)}${values}${scoreText(score, 5)}` : `${dim(time)}${mark(r.account)}${dim(`${values}${cell("–", 5)}`)}`,
+      };
     }),
-    ...data.errors.filter((e) => dayKey(e.at) === day).map((e) => ({ at: e.at, line: `${hhmmss(e.at)}  ${c("31", `✗ ${e.text}`)}` })),
+    ...data.errors.filter((e) => dayKey(e.at) === day).map((e) => ({ at: e.at, line: `${hhmmss(e.at)}  ${mark(e.account)}${c("31", `✗ ${e.text}`)}` })),
   ].sort((a, b) => a.at - b.at);
   return { heading, rows: rows.length ? rows.map((r) => r.line) : [dim("No responses on this day.")] };
 }
@@ -264,12 +322,24 @@ function responseTable(data: Measurements, day: string, model: string | undefine
 /** An entry of the list: a day, or load more after the oldest. */
 type Entry = ReturnType<typeof daysWithData>[number] | LoadMore;
 
-export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTyping }: Props) {
+export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTyping, allAccounts = false }: Props) {
   const { listWidth, previewWidth, bodyHeight, headerHeight = bodyHeight, listHeight = bodyHeight } = layout;
   const focused = useFocused();
   const [isDoubleClick] = useState(() => doubleClicks());
   const range = useListRange("monitorRange");
-  const { data, progress, complete } = useMeasurements(visible, range.since);
+  const accountState = useAccountState();
+  const [accountColor] = useSetting("accountColor");
+  const [accountAvatar] = useSetting("accountAvatar");
+  // Every account's folder, read at each scan: this process's folder too, signed in or not.
+  const folders = useRef<string[]>([]);
+  folders.current = [claudeDir(), ...accountState.accounts.map((a) => a.dir)].filter((d, i, all) => all.indexOf(d) === i);
+  const [readFolders] = useState(() => (allAccounts ? () => folders.current : undefined));
+  const { data: read, progress, complete } = useMeasurements(visible, range.since, readFolders);
+  // a: all accounts or one of them, those with responses or errors, the one used last first.
+  const accountDirs = useMemo(() => (allAccounts && read ? accountsByRecency(read) : []), [read, allAccounts]);
+  const [accountChoice, setAccount] = useState<string>(ALL_ACCOUNTS);
+  const account = accountChoice === ALL_ACCOUNTS ? undefined : accountChoice;
+  const data = useMemo(() => read && ofAccount(read, account), [read, account]);
   const more = showsLoadMore(range, complete);
   const positions = usePositions(cwd, "monitor");
   const favorites = useFavorites(cwd, "days");
@@ -327,13 +397,18 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
         : undefined,
     [data, selected?.day, minutes, model],
   );
+  // The table marks each row with its account while all of several are shown.
+  const marks = useMemo(
+    () => (account === undefined && accountDirs.length > 1 ? markCells(accountDirs, accountState, accountColor, accountAvatar) : undefined),
+    [account, accountDirs, accountState, accountColor, accountAvatar],
+  );
   const rows = useMemo(
-    () => (table && data && selected && stats ? responseTable(data, selected.day, model, minutes, stats.typical) : undefined),
-    [table, data, selected?.day, model, minutes, stats],
+    () => (table && data && selected && stats ? responseTable(data, selected.day, model, minutes, stats.typical, marks) : undefined),
+    [table, data, selected?.day, model, minutes, stats, marks],
   );
   const header = useMemo(() => {
     const live = selected?.day === dayKey(Date.now()) ? " · live" : "";
-    const modelName = model ? shortModel(model) : ALL;
+    const modelName = `${allAccounts ? `${account ? accountName(account, accountState) : ALL_ACCOUNTS} · ` : ""}${model ? shortModel(model) : ALL}`;
     const title = selected ? `${dayLabel(selected.day)} · ${table ? "Responses" : VALUE_NAMES[value]}` : "Monitor";
     const lines = previewHeader(title, previewWidth, {
       marker: "▁▅█ ",
@@ -347,7 +422,7 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
     // The column headings stay above the scrolled rows.
     const separator = rule(previewWidth, table ? "↵ chart" : "↵ table");
     return fitHeader([...lines.slice(0, -1), ...(rows ? [bold(rows.heading)] : []), separator], headerHeight);
-  }, [selected?.day, value, model, minutes, previewWidth, headerHeight, table, stats, rows]);
+  }, [selected?.day, value, model, minutes, previewWidth, headerHeight, table, stats, rows, account, accountState]);
   const viewport = bodyHeightBelow(header, bodyHeight);
   const lines = useMemo(() => {
     if (data && filter.none) return [dim("No day matches the filter")];
@@ -373,6 +448,7 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
   const select = (i: number) => setIndex(Math.max(0, Math.min(entries.length - 1, i)));
   const markedCount = days.filter((d) => favorites.isMarked(d.day)).length;
   const choices = [...models, ALL];
+  const accountChoices = [...accountDirs, ALL_ACCOUNTS];
 
   useInput(
     (input, key) => {
@@ -382,6 +458,7 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
       if (key.escape && table) return setTable(false);
       if (input === "v" && !table) return setValue((v) => VALUES[(VALUES.indexOf(v) + 1) % VALUES.length]);
       if (input === "m" && models.length > 0) return setModel(choices[(choices.indexOf(modelChoice) + 1) % choices.length]);
+      if (input === "a" && accountDirs.length > 1) return setAccount(accountChoices[(accountChoices.indexOf(accountChoice) + 1) % accountChoices.length]);
       // Checked first: Shift+↑/↓ jump between marked days.
       const mark = markKeys(input, key);
       if (mark === "toggle") {
@@ -406,7 +483,7 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
       mode="monitor"
       status={
         <Text dimColor={!focused}>
-          {data ? `${data.responses.length} responses · ${models.length} models${filter.shown ? ` · ${filter.count(days.length)} days` : ""}` : progress ? `reading ${progress.done}/${progress.total}` : "reading…"}
+          {data ? `${data.responses.length} responses · ${models.length} models${allAccounts ? ` · ${accountDirs.length} accounts` : ""}${filter.shown ? ` · ${filter.count(days.length)} days` : ""}` : progress ? `reading ${progress.done}/${progress.total}` : "reading…"}
           {markedCount > 0 && <Text color="yellow"> · ★ {markedCount}</Text>}
         </Text>
       }
@@ -458,6 +535,7 @@ export function MonitorView({ layout, visible, active, cwd, onTableOpen, onTypin
         ...(table ? [] : [{ text: `v ${VALUE_KEYS[value]}`, on: true, priority: 3 }]),
         // m switches between the models read; with none read yet there is nothing to switch.
         ...(models.length > 0 ? [{ text: `m ${model ? shortModel(model) : "all"}`, on: true, priority: 3 }] : []),
+        ...(accountDirs.length > 1 ? [{ text: `a ${account ? truncate(accountName(account, accountState), 20) : "all"}`, on: true, priority: 3 }] : []),
       ]}
     />
     {filter.dialog}

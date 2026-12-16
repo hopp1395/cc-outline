@@ -81,9 +81,9 @@ describe("the Remote Control Viewer's tab 9 and Enter option", () => {
   const base: RcViewerSituation = { state: "idle", running: { pid: 1, activity: "idle" }, terminal: true, viewers: 0, command: "claude --resume s1", rename, folder: "~/p" };
 
   it("has a tab 9 that starts a new session instead of showing a view", () => {
-    expect(RC_VIEWER_TABS.map((t) => t.key)).toEqual(["1", "2", "3", "9"]);
-    // "cco  1 Remote Control  2 Sessions  3 Settings  9 New Session ": the tab 9 starts after the three views'.
-    const at = "cco  1 Remote Control  2 Sessions  3 Settings  ".length + 1;
+    expect(RC_VIEWER_TABS.map((t) => t.key)).toEqual(["1", "2", "3", "4", "9"]);
+    // "cco  1 Remote Control  2 Sessions  3 Monitor  4 Settings  9 New Session ": the tab 9 starts after the four views'.
+    const at = "cco  1 Remote Control  2 Sessions  3 Monitor  4 Settings  ".length + 1;
     expect(tabActionAt(at, DEFAULT_SETTINGS, "chat", undefined, RC_VIEWER_TABS)).toBe("new-session");
     expect(tabAt(at, DEFAULT_SETTINGS, "chat", undefined, RC_VIEWER_TABS)).toBeUndefined();
     expect(tabActionAt(6, DEFAULT_SETTINGS, "chat", undefined, RC_VIEWER_TABS)).toBeUndefined();
@@ -154,7 +154,7 @@ describe("starting a new session from the Remote Control Viewer", () => {
   it("shows 9 New Session after the views' tabs, set off from the status by a line", async () => {
     const view = render();
     await until(() => view.frame().includes("Answer of a."));
-    expect(view.frame().split("\n")[0]).toMatch(/3 Settings {2}9 New Session {2}│ .*working/);
+    expect(view.frame().split("\n")[0]).toMatch(/4 Settings {2}9 New Session {2}│ .*working/);
     view.unmount();
   });
 

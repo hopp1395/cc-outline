@@ -412,7 +412,7 @@ describe("the Remote Control Viewer's three columns", () => {
     const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
     await until(() => view.frame().includes("Answer of b."));
     expect(view.frame()).toContain("2 Sessions");
-    expect(view.frame()).toContain("3 Settings");
+    expect(view.frame()).toContain("4 Settings");
     // Enter on the newest: its dialog ends with Sessions' options and "Show it in Sessions" (9), after "Start a new session in this folder".
     await view.press("\r");
     await until(() => view.frame().includes("Show it in Sessions"));
@@ -430,8 +430,8 @@ describe("the Remote Control Viewer's three columns", () => {
     await view.press("k");
     await until(() => view.frame().includes("Answer of a."));
     expect(view.frame()).toContain("←→ sessions");
-    // 3: Settings, with Sessions' settings among the Remote Control Viewer's own.
-    await view.press("3");
+    // 4: Settings, with Sessions' settings among the Remote Control Viewer's own.
+    await view.press("4");
     await until(() => view.frame().includes("Reset"));
     view.unmount();
   });
