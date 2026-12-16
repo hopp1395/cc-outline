@@ -155,7 +155,8 @@ export const RC_VIEWER_RESET_ACTIONS: ResetAction[] = [
 function listedRows(oneSession: boolean): Row[] {
   if (!oneSession) return SETTING_ROWS;
   const own = SETTING_ROWS.filter((r) => (isRcViewer() ? isRcViewerKey(r.key) : isSessionViewerKey(r.key)));
-  const settings = own.findIndex((r) => r.group === "Settings");
+  // Its own rows go after the chat's, before the Monitor's (the Remote Control Viewer's second view) and Settings'.
+  const settings = own.findIndex((r) => r.group === "Monitor" || r.group === "Settings");
   const at = settings < 0 ? own.length : settings;
   return [...own.slice(0, at), ...(isRcViewer() ? RC_VIEWER_ROWS : []), ...PROMPT_LINE_ROWS, ...own.slice(at)];
 }
@@ -825,7 +826,7 @@ export const PROMPT_LINE_ROWS: Row[] = [
     group: "Prompt line",
     label: "lock",
     description:
-      "Whether the prompt line below the chat keeps the keys. Locked, you can write prompts while you work the lists and the chat with the mouse and the keys the line leaves alone (`Shift+↑↓` sessions, `Ctrl+↑↓` turns, `Alt+↑↓` the answer, `Alt` with a view's letter): a click selects a session or a turn, scrolls or copies, but the keys stay in the line, and `Tab` or `Esc` no longer leave it. A double click on a session opens what `Enter` offers for it. Unlocked, a click or `Tab` gives the keys to the lists and the chat, where `q`, `1` and `2` work. 🔒 at the left of the line's frame shows it is locked.",
+      "Whether the prompt line below the chat keeps the keys. Locked, you can write prompts while you work the lists and the chat with the mouse and the keys the line leaves alone (`Shift+↑↓` sessions, `Ctrl+↑↓` turns, `Alt+↑↓` the answer, `Alt` with a view's letter): a click selects a session or a turn, scrolls or copies, but the keys stay in the line, and `Tab` or `Esc` no longer leave it. A double click on a session opens what `Enter` offers for it. Unlocked, a click or `Tab` gives the keys to the lists and the chat, where `q`, `1`, `2` and `3` work. 🔒 at the left of the line's frame shows it is locked.",
     values: ON_OFF("locked: the line keeps the keys; 🔒 on its frame", "a click, `Tab` or `Esc` gives the keys to the lists and the chat"),
     viewKey: "`Alt+L` everywhere, `l` outside the prompt line",
   },
@@ -1873,7 +1874,7 @@ export function SettingsView({ layout, active, onModal, onTyping, cwd, onResetDa
           ...markFooter(favorites.isMarked(entryKey), marked),
           ...filter.footer,
           ...(canReset ? [{ text: "R reset all", priority: 2 }] : []),
-          { text: isRcViewer() ? "1/2 view" : oneSession ? "1/6/tab view" : "1-6/tab view", priority: 1 },
+          { text: isRcViewer() ? "1-3/tab view" : oneSession ? "1/6/tab view" : "1-6/tab view", priority: 1 },
         ]}
       />
       {confirmation && (

@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { IncrementalFile } from "../transcript/incremental.js";
+import { inClaudeDir } from "../transcript/locate.js";
 import { transcriptFiles, writtenSince } from "../transcript/sessions.js";
 
 /**
@@ -16,12 +17,16 @@ export interface Response {
   end: number;
   model: string;
   outputTokens: number;
+  /** The config folder whose transcript it is in, where several are read (the Remote Control Viewer's Monitor). */
+  account?: string;
 }
 
 /** An error Claude Code wrote into the transcript instead of an answer (e.g. a usage limit). */
 export interface ApiError {
   at: number;
   text: string;
+  /** The config folder whose transcript it is in, as `Response.account`. */
+  account?: string;
 }
 
 /** Responses too short, too long or too small to say anything about speed; they still count. */
@@ -56,7 +61,11 @@ export class ResponseReader {
   private lastUserAt = new Map<boolean, number>();
   readonly errors: ApiError[] = [];
 
-  constructor(readonly path: string) {
+  /** `account`: the config folder the transcript belongs to, written into each response and error. */
+  constructor(
+    readonly path: string,
+    readonly account?: string,
+  ) {
     this.file = new IncrementalFile(path, (line) => this.consume(line), () => this.reset());
   }
 
@@ -99,7 +108,7 @@ export class ResponseReader {
     if (e.isApiErrorMessage) {
       const content = e.message?.content;
       const text = Array.isArray(content) ? content.map((b) => (b as { text?: string }).text ?? "").join(" ") : String(content ?? "");
-      this.errors.push({ at, text: text.split("\n")[0].trim() || "API error" });
+      this.errors.push({ at, text: text.split("\n")[0].trim() || "API error", ...(this.account !== undefined && { account: this.account }) });
       return;
     }
     const id = e.message?.id;
@@ -114,7 +123,7 @@ export class ResponseReader {
       known.end = Math.max(known.end, at);
       known.outputTokens = Math.max(known.outputTokens, tokens);
     } else {
-      this.byId.set(id, { start, first: at, end: at, model, outputTokens: tokens });
+      this.byId.set(id, { start, first: at, end: at, model, outputTokens: tokens, ...(this.account !== undefined && { account: this.account }) });
     }
   }
 }
@@ -164,19 +173,29 @@ export interface Measurements {
   errors: ApiError[];
 }
 
-/** The responses of all projects' transcripts, subagents included, kept up to date by reading only what was appended. */
+/**
+ * The responses of all projects' transcripts, subagents included, kept up to date by reading only what was appended.
+ * With `accounts` (a function, so folders found later are read too), those of every config folder it names, each
+ * response and error marked with its folder; without it, those of this process's folder (`claudeDir()`), unmarked.
+ */
 export class ResponseIndex {
   private readers = new Map<string, ResponseReader>();
 
+  constructor(private readonly accounts?: () => string[]) {}
+
   /** With `since` (epoch ms), only transcripts written since then are read; the responses before it stay in. */
   async scan(onProgress?: (done: number, total: number) => void, since?: number): Promise<Measurements> {
-    const main = transcriptFiles();
-    const all = [...main, ...subagentFiles(main)];
+    const owners = new Map<string, string | undefined>();
+    for (const dir of this.accounts?.() ?? [undefined]) {
+      const main = dir === undefined ? transcriptFiles() : inClaudeDir(dir, () => transcriptFiles());
+      for (const path of [...main, ...subagentFiles(main)]) if (!owners.has(path)) owners.set(path, dir);
+    }
+    const all = [...owners.keys()];
     const files = writtenSince(all, since);
     let reported = Date.now();
     for (const [i, path] of files.entries()) {
       let reader = this.readers.get(path);
-      if (!reader) this.readers.set(path, (reader = new ResponseReader(path)));
+      if (!reader) this.readers.set(path, (reader = new ResponseReader(path, owners.get(path))));
       reader.update();
       if (onProgress && Date.now() - reported > 250) {
         reported = Date.now();
@@ -200,6 +219,20 @@ export class ResponseIndex {
 export function measuredSince(data: Measurements, since: number | undefined): Measurements {
   if (since === undefined) return data;
   return { responses: data.responses.filter((r) => r.start >= since), errors: data.errors.filter((e) => e.at >= since) };
+}
+
+/** The responses and errors of the config folder `account`; all without it. */
+export function ofAccount(data: Measurements, account: string | undefined): Measurements {
+  if (account === undefined) return data;
+  return { responses: data.responses.filter((r) => r.account === account), errors: data.errors.filter((e) => e.account === account) };
+}
+
+/** The config folders the responses and errors came from, the most recently used first. */
+export function accountsByRecency(data: Measurements): string[] {
+  const last = new Map<string, number>();
+  for (const r of data.responses) if (r.account !== undefined) last.set(r.account, Math.max(last.get(r.account) ?? 0, r.start));
+  for (const e of data.errors) if (e.account !== undefined) last.set(e.account, Math.max(last.get(e.account) ?? 0, e.at));
+  return [...last.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
 }
 
 /** "2026-09-27" in local time. */

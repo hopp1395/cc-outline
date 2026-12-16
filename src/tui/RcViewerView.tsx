@@ -640,7 +640,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
     { text: "< > | width", priority: 1 },
     ...(badge ? [usageItem] : []),
     lockItem,
-    { text: "1/2 view", priority: 1 },
+    { text: "1-3 view", priority: 1 },
     { text: "^↑↓ turn", priority: 1 },
     { text: "Alt↑↓ scroll", priority: 1 },
   ];

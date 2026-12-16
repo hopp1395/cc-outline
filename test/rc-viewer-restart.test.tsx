@@ -126,7 +126,7 @@ describe("restarting the Remote Control Viewer", () => {
     updateSettings({ confirmQuit: true });
     const view = app();
     await until(() => view.frame().includes("1 Remote Control"));
-    await view.press("2");
+    await view.press("3");
     await until(() => view.frame().includes("Reset"));
     await view.press("r");
     expect(view.frame()).not.toContain("Restart the Remote Control Viewer?");

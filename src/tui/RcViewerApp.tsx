@@ -12,7 +12,8 @@ import { RcViewerView } from "./RcViewerView.js";
 import { readRcViewerRequest, type RcViewerSelect } from "../rcViewer/registry.js";
 import { reopenRcViewer } from "../open.js";
 import { AccountAvatarContext, AccountBadgeContext, DevContext, RC_VIEWER_TABS, rcViewerLayout, layoutOf, ScreenNoticeContext, tabAt, TabSetContext, type Mode } from "./layout.js";
-import { stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
+import { detailFold, stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
+import { MonitorView } from "./MonitorView.js";
 import { MouseContext, parseMouse, useMouseReporting } from "./mouse.js";
 import { COPIED_MS, CopySelectionContext } from "./Preview.js";
 import { ProgressHostProvider, useProgressHost } from "./ProgressDialog.js";
@@ -35,8 +36,21 @@ export function restartLines(root: string, unsent: number): string[] {
   return lines;
 }
 
-/** The Remote Control Viewer's views: its three columns (in the chat's place) and its own settings. */
-const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "settings" };
+/** The Remote Control Viewer's views: its three columns (in the chat's place), the Monitor of every account and its own settings. */
+const RC_VIEWER_VIEW_KEYS: Record<string, Mode> = { "1": "chat", "2": "monitor", "3": "settings" };
+/** Its views in the order of `Tab`. */
+const RC_VIEWER_MODES: Mode[] = ["chat", "monitor", "settings"];
+
+/** The views with one list whose width `<` `>` `|` change here, and their settings; the columns take those keys themselves. */
+const RC_VIEWER_LIST_WIDTHS = { monitor: "monitorListWidth", settings: "settingsListWidth" } as const;
+type ListView = keyof typeof RC_VIEWER_LIST_WIDTHS;
+const isListView = (m: Mode): m is ListView => m in RC_VIEWER_LIST_WIDTHS;
+
+/**
+ * Where the Remote Control Viewer keeps its Monitor's positions and marked days (as a project's in `positions.json` and
+ * `favorites.json`, under this name): it belongs to no project, and its days are those of every account.
+ */
+export const RC_VIEWER_STATE = "rc-viewer";
 
 /**
  * The Remote Control Viewer (`cco rc-viewer`): a window of its own that watches the sessions of every project and account (and claude.ai),
@@ -130,8 +144,8 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     if (!copySelection.current?.()) setNotice({ text: "Ctrl+C does not quit: q does" });
   }), []);
 
-  // F5 reloads the shown view: the Remote Control Viewer reads every session again, Settings its file.
-  const [reloads, setReloads] = useState({ chat: 0, settings: 0 });
+  // F5 reloads the shown view: the Remote Control Viewer reads every session again, the Monitor every transcript, Settings its file.
+  const [reloads, setReloads] = useState({ chat: 0, monitor: 0, settings: 0 });
   const [reloading, setReloading] = useState<{ mode: Mode; done: boolean }>();
   const finishReload = useCallback((m: Mode) => setReloading((r) => (r?.mode === m && !r.done ? { mode: m, done: true } : r)), []);
   useEffect(() => {
@@ -142,28 +156,38 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   const reload = () => {
     if (reloading && !reloading.done) return;
     stdout.write(REDRAW);
-    const m = mode === "settings" ? "settings" : "chat";
+    const m = mode === "settings" || mode === "monitor" ? mode : "chat";
     setReloads((r) => ({ ...r, [m]: r[m] + 1 }));
     setReloading({ mode: m, done: false });
   };
   useReloadKey(reload, !(modal || typing || blocked));
-  const reloadOf = (m: "chat" | "settings") => ({
+  const reloadOf = (m: "chat" | "monitor" | "settings") => ({
     count: reloads[m],
     status: reloading?.mode === m ? (reloading.done ? ("done" as const) : ("loading" as const)) : undefined,
     done: () => finishReload(m),
   });
 
-  // Settings' list width: < > | as in the viewer.
-  const settingsFold = useRef<FoldState>(UNFOLDED);
-  const settingsBefore = useRef<ColumnWidth>(undefined);
-  if (!isListFold(settings.settingsListWidth)) settingsBefore.current = settings.settingsListWidth;
-  const changeSettingsWidth = (input: string) => {
-    const width = readSettings().settingsListWidth;
-    const next = input === "|" ? toggleFold(width, settingsFold.current, settingsBefore.current) : stepFold(width, settingsFold.current, input === "<" ? -1 : 1);
-    settingsFold.current = next.state;
-    if (next.width !== width) updateSettings({ settingsListWidth: next.width });
+  // The Monitor's and Settings' list width: < > | as in the viewer. The Monitor's table opened from the full list shows over the window.
+  const [folds, setFolds] = useState<Record<ListView, FoldState>>({ monitor: UNFOLDED, settings: UNFOLDED });
+  const tableOpen = useRef(false);
+  const before = useRef<Partial<Record<ListView, ColumnWidth>>>({});
+  for (const m of Object.keys(RC_VIEWER_LIST_WIDTHS) as ListView[]) {
+    const width = settings[RC_VIEWER_LIST_WIDTHS[m]];
+    if (!isListFold(width)) before.current[m] = width;
+  }
+  const changeWidth = (m: ListView, input: string) => {
+    const key = RC_VIEWER_LIST_WIDTHS[m];
+    const width = readSettings()[key];
+    const next = input === "|" ? toggleFold(width, folds[m], before.current[m]) : stepFold(width, folds[m], input === "<" ? -1 : 1);
+    setFolds((f) => ({ ...f, [m]: next.state }));
+    if (next.width !== width) updateSettings({ [key]: next.width });
     setNotice({ text: `width: ${next.width}` });
   };
+  const onTableOpen = useCallback((open: boolean) => {
+    const was = tableOpen.current;
+    tableOpen.current = open;
+    setFolds((f) => ({ ...f, monitor: detailFold(readSettings().monitorListWidth, f.monitor, open, was) }));
+  }, []);
 
   useInput((input, key) => {
     if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open) return;
@@ -185,12 +209,12 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     else if (input === "i") {
       setInfoPage("keys");
       setInfoOpen(true);
-    } else if (key.tab) setMode((m) => (m === "chat" ? "settings" : "chat"));
+    } else if (key.tab) setMode((m) => RC_VIEWER_MODES[(RC_VIEWER_MODES.indexOf(m) + (key.shift ? RC_VIEWER_MODES.length - 1 : 1)) % RC_VIEWER_MODES.length]);
     else if (RC_VIEWER_VIEW_KEYS[input]) setMode(RC_VIEWER_VIEW_KEYS[input]);
     // r restarts like Reset's entry (Settings keeps r for back to the default); Ctrl+R reloads.
     else if (input === "r" && !key.ctrl && mode !== "settings") restart();
-    // The Remote Control Viewer's columns take ← → < > | themselves; Settings has one list.
-    else if (mode === "settings" && (input === "<" || input === ">" || input === "|")) changeSettingsWidth(input);
+    // The Remote Control Viewer's columns take ← → < > | themselves; the Monitor and Settings have one list.
+    else if (isListView(mode) && (input === "<" || input === ">" || input === "|")) changeWidth(mode, input);
   });
 
   return (
@@ -222,14 +246,29 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
           </MouseContext.Provider>
           </ReloadContext.Provider>
         </Box>
-        <Box display={mode === "settings" ? "flex" : "none"}>
-          <ReloadContext.Provider value={reloadOf("settings")}>
-          <MouseContext.Provider value={mouseFor("settings")}>
-            <SettingsView cwd={process.cwd()} layout={layoutOf(columns, rows, settings.settingsListWidth)} active={mode === "settings" && !blocked} onModal={setModal} onTyping={setTyping} onRestart={restart} oneSession />
+        <Box display={mode === "monitor" ? "flex" : "none"}>
+          <ReloadContext.Provider value={reloadOf("monitor")}>
+          <MouseContext.Provider value={mouseFor("monitor")}>
+            <MonitorView
+              cwd={RC_VIEWER_STATE}
+              layout={layoutOf(columns, rows, settings.monitorListWidth, folds.monitor.drilled)}
+              visible={mode === "monitor"}
+              active={mode === "monitor" && !blocked}
+              onTableOpen={onTableOpen}
+              onTyping={setTyping}
+              allAccounts
+            />
           </MouseContext.Provider>
           </ReloadContext.Provider>
         </Box>
-        {infoOpen && <InfoDialog layout={dialogLayout} mode={mode} cwd={process.cwd()} oneSession rcViewer page={infoPage} />}
+        <Box display={mode === "settings" ? "flex" : "none"}>
+          <ReloadContext.Provider value={reloadOf("settings")}>
+          <MouseContext.Provider value={mouseFor("settings")}>
+            <SettingsView cwd={process.cwd()} layout={layoutOf(columns, rows, settings.settingsListWidth, folds.settings.drilled)} active={mode === "settings" && !blocked} onModal={setModal} onTyping={setTyping} onRestart={restart} oneSession />
+          </MouseContext.Provider>
+          </ReloadContext.Provider>
+        </Box>
+        {infoOpen && <InfoDialog layout={dialogLayout} mode={mode} cwd={process.cwd()} oneSession rcViewer page={infoPage} editor={mode === "chat"} />}
         {quitAsked && (
           <ConfirmDialog
             layout={dialogLayout}
