@@ -50,4 +50,8 @@ Object.assign(TIMING, {
   escTwice: 400,
   quotaPoll: 500,
   quotaCheck: 100,
+  snowStep: 20,
+  snowCheck: 50,
+  snowLasts: 400,
+  snowLeaves: 100,
 } satisfies typeof TIMING);

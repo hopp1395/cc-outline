@@ -480,6 +480,19 @@ export const SETTING_ROWS: Row[] = [
     ),
   },
   {
+    key: "snow",
+    group: "General",
+    label: "snow",
+    description:
+      "Whether snow falls behind the text, as in Claude Code: small dots far away, * and ✻ nearer and faster. It only falls where the screen is empty, never over text, coloured bars or a selection, and also while Claude Code has the focus.",
+    values: [
+      ["winter", "in December and January, once the viewer opens: a shower that begins with a few flakes at the top, lasts a minute and lets the last ones fall; `/snow` in Claude Code turns it off and on here too, and turned on again it snows once more"],
+      ["on", "always, the whole year and without end, whatever `/snow` says; e.g. to have it all Christmas Eve"],
+      ["off", "never, e.g. over a slow connection, where every step is sent"],
+    ],
+    notes: ["With reduced motion in Claude Code's settings (prefersReducedMotion), winter shows none."],
+  },
+  {
     key: "dateSeparators",
     group: "General",
     label: "date separators",
