@@ -1,4 +1,5 @@
 import stringWidth from "string-width";
+import type { Flake } from "../snow.js";
 
 const ESC = "\u001b[";
 /** Synchronized output (DEC 2026): the terminal shows what lies between these at once. */
@@ -17,6 +18,59 @@ const CURSOR_START = /^\u001b\[[0-9;?<>=]*[ -/]*[@-ln-~]/;
 const CONTROL_ONLY = /^(?:\u001b\[[0-9;?<>=]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_])*$/;
 /** Only OSC sequences (the window title): they neither draw nor move the cursor. */
 const OSC_ONLY = /^(?:\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\))+$/;
+
+/** Only modes switched on or off (mouse, focus, cursor), not the alternate screen: what is on the screen stays. */
+const MODES_ONLY = /^(?:\u001b\[\?(?!1049|1047|47[hl])[0-9;]*[hl])+$/;
+/** One escape sequence or one run of text. */
+const TOKENS = /\u001b\[([0-9;:?<>=]*)[ -/]*([@-~])|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]|[^\u001b]+/g;
+const graphemes = new Intl.Segmenter();
+
+/** Whether a space is drawn as something (a background, inverse, a line) after the colours `params`, given it `was` before. */
+function drawsSpaces(params: string, was: Set<string>): Set<string> {
+  const now = new Set(was);
+  const codes = params.split(";");
+  for (let i = 0; i < codes.length; i++) {
+    const [code, sub] = codes[i].split(":");
+    const n = Number(code || 0);
+    if (n === 0) now.clear();
+    else if (n === 4 && sub !== "0") now.add("underline");
+    else if (n === 24 || n === 4) now.delete("underline");
+    else if (n === 7) now.add("inverse");
+    else if (n === 27) now.delete("inverse");
+    else if (n === 9) now.add("strike");
+    else if (n === 29) now.delete("strike");
+    else if ((n >= 40 && n <= 48) || (n >= 100 && n <= 107)) now.add("background");
+    else if (n === 49) now.delete("background");
+    // The colour's own numbers (38;5;n, 48;2;r;g;b) are no codes.
+    if ((n === 38 || n === 48 || n === 58) && sub === undefined) i += codes[i + 1] === "2" ? 4 : 2;
+  }
+  return now;
+}
+
+/**
+ * The columns of `line` where a flake may be: empty ones with empty neighbours, so none touches a word or falls
+ * between two. A space with a background or inverse (bars, the selection, the scroll bar) is not empty.
+ */
+export function openCells(line: string, columns: number): boolean[] {
+  const empty: boolean[] = Array(columns).fill(true);
+  let x = 0;
+  let drawn = new Set<string>();
+  for (const [token, params, final] of line.matchAll(TOKENS)) {
+    if (token[0] === "\u001b") {
+      if (final === "m") drawn = drawsSpaces(params, drawn);
+      continue;
+    }
+    for (const { segment } of graphemes.segment(token)) {
+      const width = segment >= " " && segment <= "~" ? 1 : stringWidth(segment);
+      if (segment !== " " || drawn.size > 0) empty.fill(false, x, x + width);
+      x += width;
+    }
+  }
+  return empty.map((is, i) => is && empty[i - 1] !== false && empty[i + 1] !== false);
+}
+
+/** The flakes of a screen of this size. */
+export type Snowfall = (columns: number, rows: number) => Flake[];
 
 /** The part of a stream the frame buffer needs. */
 export interface FrameStream {
@@ -37,10 +91,21 @@ export interface FrameStream {
  * only the lines that changed, each at its absolute position, with no erase
  * before it, as one write wrapped in synchronized output. Everything that is
  * not a frame passes through unchanged and makes the next frame a full redraw.
+ *
+ * It also draws the snow (`setSnow`), since it knows which cells are empty: single cells between two frames, and with
+ * a frame those of the lines it writes.
  */
 export class FrameBuffer {
   /** The lines on the screen; undefined when it is not known (start, resize, other output). */
   private front: string[] | undefined;
+
+  /** The lines the snow falls behind: `front`, but kept when only modes were switched; undefined while no frame of ours is on the screen. */
+  private scene: string[] | undefined;
+  private snow: Snowfall | undefined;
+  /** What is drawn in the cells with a flake, by row and column. */
+  private flakes = new Map<number, Map<number, string>>();
+  /** `openCells` of the lines, by row, while they stay the same. */
+  private open: (boolean[] | undefined)[] = [];
 
   constructor(private out: FrameStream) {
     out.on("resize", () => this.invalidate());
@@ -48,6 +113,45 @@ export class FrameBuffer {
 
   invalidate(): void {
     this.front = undefined;
+    this.scene = undefined;
+    this.forget();
+  }
+
+  /** Draws the flakes of `snow` in place of those shown now; undefined takes them away. */
+  setSnow(snow: Snowfall | undefined): void {
+    this.snow = snow;
+    const out = this.snowChanges();
+    if (out) this.out.write(BSU + out + ESU);
+  }
+
+  /** Row `y` (all without one) is written anew: its flakes are gone, and its empty cells may be others. */
+  private forget(y?: number): void {
+    if (y === undefined) {
+      this.flakes.clear();
+      this.open = [];
+    } else {
+      this.flakes.delete(y);
+      this.open[y] = undefined;
+    }
+  }
+
+  /** Writes the cells whose flake came, went or changed, and keeps what is shown now. */
+  private snowChanges(): string {
+    const { scene, out: { columns = 80, rows = 0 } } = this;
+    if (!scene || (!this.snow && this.flakes.size === 0)) return "";
+    const next = new Map<number, Map<number, string>>();
+    for (const { x, y, glyph, color } of this.snow?.(columns, rows) ?? []) {
+      const open = (this.open[y] ??= openCells(scene[y] ?? "", columns));
+      // Not in the last column: a glyph the terminal draws wider would wrap.
+      if (!open[x] || x >= columns - 1) continue;
+      if (!next.has(y)) next.set(y, new Map());
+      next.get(y)!.set(x, `${ESC}38;2;${color}m${glyph}${ESC}0m`);
+    }
+    let out = "";
+    for (const [y, row] of this.flakes) for (const x of row.keys()) if (!next.get(y)?.has(x)) out += `${ESC}${y + 1};${x + 1}H `;
+    for (const [y, row] of next) for (const [x, cell] of row) if (this.flakes.get(y)?.get(x) !== cell) out += `${ESC}${y + 1};${x + 1}H${cell}`;
+    this.flakes = next;
+    return out && `${ESC}0m${out}`;
   }
 
   write(text: string): void {
@@ -63,7 +167,8 @@ export class FrameBuffer {
     const unknown = body === text && CURSOR_START.test(body);
     if (body === "" || unknown || CONTROL_ONLY.test(body)) {
       if (text !== "") this.out.write(text);
-      this.invalidate();
+      if (MODES_ONLY.test(text)) this.front = undefined;
+      else this.invalidate();
       return;
     }
     this.frame(body);
@@ -80,15 +185,22 @@ export class FrameBuffer {
     const front = this.front ?? [];
     // Windows Terminal moves what a clear (2J) erases into its scrollback, which the mouse wheel then
     // scrolls to, showing old frames: clear that too (3J), as Ink does.
+    if (full) this.forget();
     let out = full ? `${ESC}2J${ESC}3J` : "";
     next.forEach((line, i) => {
       if (!full && front[i] === line) return;
+      this.forget(i);
       // Erasing the rest of a full-width line would take its last character (pending wrap).
       const rest = stringWidth(line) < columns ? `${ESC}0m${ESC}K` : "";
       out += `${ESC}${i + 1};1H${line}${rest}`;
     });
-    for (let i = next.length; i < front.length; i++) out += `${ESC}${i + 1};1H${ESC}2K`;
+    for (let i = next.length; i < front.length; i++) {
+      this.forget(i);
+      out += `${ESC}${i + 1};1H${ESC}2K`;
+    }
     this.front = next;
+    this.scene = next;
+    if (out) out += this.snowChanges();
     if (out) this.out.write(BSU + out + ESU);
   }
 }
@@ -98,8 +210,7 @@ export class FrameBuffer {
  * (size, resize events, isTTY) is the real stream's, so Ink and the hooks
  * that write to `useStdout()` need no change.
  */
-export function frameBufferedStdout(stdout: NodeJS.WriteStream): NodeJS.WriteStream {
-  const buffer = new FrameBuffer(stdout);
+export function frameBufferedStdout(stdout: NodeJS.WriteStream, buffer = new FrameBuffer(stdout)): NodeJS.WriteStream {
   const write = (chunk: string | Uint8Array, encoding?: unknown, callback?: unknown) => {
     buffer.write(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
     const done = typeof encoding === "function" ? encoding : callback;

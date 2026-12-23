@@ -5,8 +5,9 @@ import { App } from "./tui/App.js";
 import { RcViewerApp } from "./tui/RcViewerApp.js";
 import type { RcViewerSelect } from "./rcViewer/registry.js";
 import { withoutCtrlC } from "./tui/ctrlC.js";
-import { frameBufferedStdout } from "./tui/frameBuffer.js";
+import { FrameBuffer, frameBufferedStdout } from "./tui/frameBuffer.js";
 import type { Mode } from "./tui/layout.js";
+import { startSnowfall } from "./tui/snowfall.js";
 import type { ViewerAction } from "./viewer.js";
 
 export interface WatchOptions {
@@ -62,13 +63,19 @@ export async function runRcViewer(opts: { unfocused?: boolean; select?: RcViewer
 }
 
 async function renderUntilExit(element: ReturnType<typeof createElement>): Promise<void> {
+  // Only changed lines, in one write: no flicker under load. CCO_FRAME_BUFFER=0 turns it off (and the snow, which it draws).
+  const buffer = process.stdout.isTTY && process.env.CCO_FRAME_BUFFER !== "0" ? new FrameBuffer(process.stdout) : undefined;
+  const endSnow = buffer && startSnowfall(buffer);
   const app = render(element, {
-    // Only changed lines, in one write: no flicker under load. CCO_FRAME_BUFFER=0 turns it off.
-    stdout: process.stdout.isTTY && process.env.CCO_FRAME_BUFFER !== "0" ? frameBufferedStdout(process.stdout) : process.stdout,
+    stdout: buffer ? frameBufferedStdout(process.stdout, buffer) : process.stdout,
     // Ctrl+C does not quit: copying out of habit closed the pane. The filter hands it to App instead.
     stdin: process.stdin.isTTY ? withoutCtrlC(process.stdin) : process.stdin,
     alternateScreen: true,
     exitOnCtrlC: false,
   });
-  await app.waitUntilExit();
+  try {
+    await app.waitUntilExit();
+  } finally {
+    endSnow?.();
+  }
 }

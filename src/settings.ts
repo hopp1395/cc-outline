@@ -121,6 +121,10 @@ export type CompactColumns = (typeof COMPACT_COLUMNS_VALUES)[number];
 export const COMPACT_SPLIT_VALUES = ["10%", "20%", "30%", "40%", "50%"] as const;
 export type CompactSplit = (typeof COMPACT_SPLIT_VALUES)[number];
 
+/** Snow behind the text: `winter` in December and January, for a minute and only while Claude Code's own (`/snow`) is on. */
+export const SNOW_VALUES = ["winter", "on", "off"] as const;
+export type Snow = (typeof SNOW_VALUES)[number];
+
 /** Where the viewer opens: docked right or left of Claude Code, or in a window of its own. */
 export const PLACEMENT_VALUES = ["right", "left", "window"] as const;
 export type Placement = (typeof PLACEMENT_VALUES)[number];
@@ -155,6 +159,8 @@ export interface Settings {
   promptLock: boolean;
   /** The selected list entry scrolls when it is too long. */
   marquee: boolean;
+  /** Snow falls in the empty cells of the screen (`src/snow.ts`). */
+  snow: Snow;
   /** Lists ordered by time get a line with the date above each day's entries. */
   dateSeparators: boolean;
   /** Every list shows its marked entries first, in a group of their own (── ★ Pinned ──); formerly pinnedGroup. */
@@ -254,6 +260,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmQuit: true,
   promptLock: false,
   marquee: true,
+  snow: "winter",
   dateSeparators: true,
   pinnedFavorites: false,
   rememberPositions: true,
@@ -359,6 +366,7 @@ export const SESSION_VIEWER_KEYS = [
   "compactSplit",
   "mouse",
   "marquee",
+  "snow",
   "dateSeparators",
   "pinnedFavorites",
   "filterIn",
@@ -395,6 +403,7 @@ export const RC_VIEWER_KEYS = [
   "settingsListWidth",
   "mouse",
   "marquee",
+  "snow",
   "dateSeparators",
   "pinnedFavorites",
   "filterIn",
@@ -474,6 +483,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
   placement: PLACEMENT_VALUES,
   filterIn: FILTER_IN_VALUES,
   updateMode: UPDATE_VALUES,
+  snow: SNOW_VALUES,
   compactView: COMPACT_VIEW_VALUES,
   compactColumns: COMPACT_COLUMNS_VALUES,
   compactSplit: COMPACT_SPLIT_VALUES,

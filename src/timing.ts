@@ -52,6 +52,14 @@ export const TIMING = {
   escTwice: 600,
   /** How old the account's usage windows read from claude.ai may get before a viewer asks again (shared by all viewers of the account). */
   quotaPoll: 60_000,
+  /** One step of the snow. */
+  snowStep: 160,
+  /** How often a viewer looks whether it should snow (the season, `/snow` in Claude Code). */
+  snowCheck: 2000,
+  /** How long flakes come in at the top with the setting `winter`; the last ones still fall to the bottom. */
+  snowLasts: 60_000,
+  /** How long the snow takes to go once it is turned off. */
+  snowLeaves: 350,
   /** How often a viewer looks whether the usage windows are due, and counts the times left down. */
   quotaCheck: 10_000,
 };
