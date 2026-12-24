@@ -64,28 +64,30 @@ export interface SnowTimes {
   until?: number;
   /** The snow is taken away: how far that is, 0 to 1. Flakes go one by one, on the left a little earlier. */
   leaving?: number;
+  /** Which shower it is: each number has its flakes and drifts in other places. */
+  seed?: number;
 }
 
 /**
  * The flakes of a screen `seconds` after the snow began. The sky is empty at first: each flake comes in at the top at
  * a time of its own within the first fall, and once it fell out, comes in again in another column.
  */
-export function snowflakes(columns: number, rows: number, seconds: number, { until = Infinity, leaving = 0 }: SnowTimes = {}): Flake[] {
+export function snowflakes(columns: number, rows: number, seconds: number, { until = Infinity, leaving = 0, seed = 0 }: SnowTimes = {}): Flake[] {
   const flakes: Flake[] = [];
   LAYERS.forEach(({ density, speed, sway, color, glyph }, layer) => {
     const count = Math.round((columns * rows * density) / 1000);
     for (let i = 0; i < count; i++) {
-      const wait = scatter(layer, i, 0) * rows;
-      const own = speed * (1 + (scatter(layer, i, 1) * 2 - 1) * SPEED_SPREAD);
+      const wait = scatter(seed, layer, i, 0) * rows;
+      const own = speed * (1 + (scatter(seed, layer, i, 1) * 2 - 1) * SPEED_SPREAD);
       const fallen = seconds * own - wait;
       if (fallen < 0) continue;
       const pass = Math.floor(fallen / rows);
       if ((pass * rows + wait) / own > until) continue;
       const y = fallen - pass * rows;
-      const swing = seconds / (SWING[0] + scatter(layer, i, 2) * (SWING[1] - SWING[0])) + scatter(layer, i, 3);
-      const x = scatter(layer, i, 4, pass) * columns + Math.sin(swing * 2 * Math.PI) * sway;
+      const swing = seconds / (SWING[0] + scatter(seed, layer, i, 2) * (SWING[1] - SWING[0])) + scatter(seed, layer, i, 3);
+      const x = scatter(seed, layer, i, 4, pass) * columns + Math.sin(swing * 2 * Math.PI) * sway;
       if (x < 0 || x >= columns) continue;
-      if (leaving > 0 && (x / columns + scatter(layer, i, 5)) / 2 <= leaving) continue;
+      if (leaving > 0 && (x / columns + scatter(seed, layer, i, 5)) / 2 <= leaving) continue;
       const dot = DOTS[Math.floor((y % 1) * 4)][Math.floor((x % 1) * 2)];
       flakes.push({ x: Math.floor(x), y: Math.floor(y), glyph: glyph ?? String.fromCharCode(0x2800 + dot), color });
     }
@@ -100,12 +102,11 @@ const EIGHTHS = " ▁▂▃▄▅▆▇█";
 /** How high the snow lies at most, in rows, and on a low screen as a share of its rows. */
 const PILE_ROWS = 3;
 const PILE_SHARE = 0.1;
-/** How long it takes to pile up where the snow does not end, in seconds. */
-const PILES_UP = 60;
 
 /** How high the full pile is at column `x`, 0.3 to 1 of its highest: drifts of uneven width and height. */
-function drift(x: number): number {
-  const wave = 0.6 * Math.sin(x / 3.6 + 1) + 0.4 * Math.sin(x / 8.3 + 4) + 0.25 * Math.sin(x / 1.9);
+function drift(x: number, seed: number): number {
+  const from = (wave: number) => scatter(seed, wave, 8) * 2 * Math.PI;
+  const wave = 0.6 * Math.sin(x / 3.6 + from(0)) + 0.4 * Math.sin(x / 8.3 + from(1)) + 0.25 * Math.sin(x / 1.9 + from(2));
   return 0.65 + 0.28 * wave;
 }
 
@@ -116,10 +117,10 @@ const share = (value: number) => Math.max(0, Math.min(1, value));
  * `rows` rows. It grows as fast as flakes arrive at the bottom, so it is full when the last one lands, and then melts
  * for `melts` seconds, the hollows first. While it is taken away (`leaving`) it sinks.
  */
-export function snowPile(columns: number, rows: number, ground: number, seconds: number, { until = Infinity, leaving = 0, melts = 120 }: SnowTimes & { melts?: number } = {}): Flake[] {
+export function snowPile(columns: number, rows: number, ground: number, seconds: number, { until = Infinity, leaving = 0, seed = 0, melts = 120 }: SnowTimes & { melts?: number } = {}): Flake[] {
   // Flakes come in evenly from the start to `until`, and land one fall later.
   const weight = LAYERS.reduce((sum, l) => sum + l.density * l.speed, 0);
-  const landed = LAYERS.reduce((sum, l) => sum + (l.density * l.speed * share((seconds - rows / l.speed) / Math.min(until, PILES_UP))) / weight, 0);
+  const landed = LAYERS.reduce((sum, l) => sum + (l.density * l.speed * share((seconds - rows / l.speed) / until)) / weight, 0);
   const lastLands = until + rows / (LAYERS[0].speed * (1 - SPEED_SPREAD));
   const melted = share((seconds - lastLands) / melts);
   const highest = Math.min(PILE_ROWS, rows * PILE_SHARE);
@@ -127,7 +128,7 @@ export function snowPile(columns: number, rows: number, ground: number, seconds:
   const uneven = Math.min(1, 4 * (1 - landed) + 8 * melted);
   const cells: Flake[] = [];
   for (let x = 0; x < columns; x++) {
-    const height = Math.max(0, drift(x) * landed - melted) * (1 - leaving) * highest;
+    const height = Math.max(0, drift(x, seed) * landed - melted) * (1 - leaving) * highest;
     const eighths = height === 0 ? 0 : Math.floor(height * 8 + 0.5 + (scatter(x, 7) - 0.5) * uneven);
     for (let row = 0; row * 8 < eighths; row++) {
       const y = ground - 1 - row;
@@ -172,10 +173,10 @@ export function claudeSnowOff(): boolean {
 /** Whether Claude Code's settings ask for less motion. */
 const reducedMotion = () => readJson<{ prefersReducedMotion?: unknown }>(join(claudeDir(), "settings.json"))?.prefersReducedMotion === true;
 
-/** How it snows now: not at all, for a while (`TIMING.snowLasts`) or without end. */
-export type Snowing = "off" | "while" | "endless";
+/** How it snows now: not at all, one shower, or one after another with pauses between them. */
+export type Snowing = "off" | "once" | "again";
 
 export function snowing(setting: Snow, now = new Date()): Snowing {
-  if (setting === "on") return "endless";
-  return setting === "winter" && isWinter(now) && !claudeSnowOff() && !reducedMotion() ? "while" : "off";
+  if (setting === "on") return "again";
+  return setting === "winter" && isWinter(now) && !claudeSnowOff() && !reducedMotion() ? "once" : "off";
 }

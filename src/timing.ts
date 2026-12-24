@@ -56,10 +56,13 @@ export const TIMING = {
   snowStep: 160,
   /** How often a viewer looks whether it should snow (the season, `/snow` in Claude Code). */
   snowCheck: 2000,
-  /** How long flakes come in at the top with the setting `winter`; the last ones still fall to the bottom. */
+  /** How long flakes come in at the top in a shower; the last ones still fall to the bottom. */
   snowLasts: 60_000,
   /** How long the snow that lies takes to melt after the last flake. */
   snowMelts: 120_000,
+  /** With the setting `on`: how long nothing falls between two showers, at least, and how much longer at most. */
+  snowPause: 240_000,
+  snowPauseSpread: 60_000,
   /** How long the snow takes to go once it is turned off. */
   snowLeaves: 350,
   /** How often a viewer looks whether the usage windows are due, and counts the times left down. */

@@ -121,7 +121,7 @@ export type CompactColumns = (typeof COMPACT_COLUMNS_VALUES)[number];
 export const COMPACT_SPLIT_VALUES = ["10%", "20%", "30%", "40%", "50%"] as const;
 export type CompactSplit = (typeof COMPACT_SPLIT_VALUES)[number];
 
-/** Snow behind the text: `winter` in December and January, for a minute and only while Claude Code's own (`/snow`) is on. */
+/** Snow behind the text: `winter` in December and January, one shower and only while Claude Code's own (`/snow`) is on; `on` one shower after another. */
 export const SNOW_VALUES = ["winter", "on", "off"] as const;
 export type Snow = (typeof SNOW_VALUES)[number];
 

@@ -54,5 +54,7 @@ Object.assign(TIMING, {
   snowCheck: 50,
   snowLasts: 400,
   snowMelts: 200,
+  snowPause: 300,
+  snowPauseSpread: 100,
   snowLeaves: 100,
 } satisfies typeof TIMING);

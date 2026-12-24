@@ -7,13 +7,16 @@ import { snowGround } from "./snowGround.js";
 /**
  * Lets it snow on `buffer`'s screen as the setting `snow` says; returns the function that ends it. Outside React: a
  * step writes a few cells and renders nothing. The snow lands on `snowGround` and piles up there, and melts once the
- * shower is over. What decides (setting, season, `/snow` in Claude Code) is looked at
+ * shower is over; with the setting `on` the next one follows after a pause. What decides (setting, season, `/snow` in Claude Code) is looked at
  * every `TIMING.snowCheck` and at once when this viewer changes a setting; the steps only run while it snows.
  */
 export function startSnowfall(buffer: FrameBuffer): () => void {
   let kind: Snowing = "off";
   let began = 0;
+  let seed = 0;
   let steps: NodeJS.Timeout | undefined;
+  /** Until the next shower. */
+  let pause: NodeJS.Timeout | undefined;
 
   const clear = () => {
     clearInterval(steps);
@@ -27,7 +30,7 @@ export function startSnowfall(buffer: FrameBuffer): () => void {
       let flakes = Infinity;
       buffer.setSnow((columns, rows) => {
         const seconds = (Date.now() - began) / 1000;
-        const now = times();
+        const now = { ...times(), seed };
         const ground = Math.min(rows, snowGround.row ?? rows);
         // The flakes' paths follow from the screen's size, not from the ground: a prompt line that grows must not move them.
         const falling = snowflakes(columns, rows, seconds, now).filter((f) => f.y < ground);
@@ -40,10 +43,23 @@ export function startSnowfall(buffer: FrameBuffer): () => void {
     steps = setInterval(step, every);
     step();
   };
+  /** One shower: the snow falls, lies and melts; with `again` the next one follows after a pause. */
+  const shower = () => {
+    began = Date.now();
+    seed = Math.floor(Math.random() * 2 ** 31);
+    const until = TIMING.snowLasts / 1000;
+    run(TIMING.snowStep, () => ({ until }), (flakes) => {
+      if (flakes > 0 || Date.now() - began <= TIMING.snowLasts) return false;
+      // The pause began with the last flake; the snow melted meanwhile.
+      if (kind === "again") pause = setTimeout(shower, Math.max(0, TIMING.snowPause + Math.random() * TIMING.snowPauseSpread - TIMING.snowMelts));
+      return true;
+    });
+  };
   const check = () => {
     const next = snowing(readSettings().snow);
     if (next === kind) return;
     kind = next;
+    clearTimeout(pause);
     if (kind === "off") {
       // Nothing left to take away: it had ended by itself.
       if (!steps) return;
@@ -53,9 +69,7 @@ export function startSnowfall(buffer: FrameBuffer): () => void {
       run(TIMING.snowLeaves / 10, () => ({ until, leaving: gone() }), () => gone() >= 1);
       return;
     }
-    began = Date.now();
-    const until = kind === "while" ? TIMING.snowLasts / 1000 : undefined;
-    run(TIMING.snowStep, () => ({ until }), (flakes) => until !== undefined && flakes === 0 && Date.now() - began > until * 1000);
+    shower();
   };
 
   check();
@@ -63,6 +77,7 @@ export function startSnowfall(buffer: FrameBuffer): () => void {
   const unsubscribe = subscribeSettings(check);
   return () => {
     clearInterval(checks);
+    clearTimeout(pause);
     unsubscribe();
     clear();
   };

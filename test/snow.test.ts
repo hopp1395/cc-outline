@@ -2,10 +2,12 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSettings } from "../src/settings.js";
 import { claudeSnowOff, isWinter, snowflakes, snowing, snowPile, type Flake, type SnowTimes } from "../src/snow.js";
+import { TIMING } from "../src/timing.js";
 import { FrameBuffer, openCells } from "../src/tui/frameBuffer.js";
+import { snowGround } from "../src/tui/snowGround.js";
 import { startSnowfall } from "../src/tui/snowfall.js";
 
 const ESC = "\u001b[";
@@ -99,12 +101,17 @@ describe("snowPile", () => {
     expect(Math.max(...h.slice(1).map((v, x) => Math.abs(v - h[x])))).toBeLessThanOrEqual(6);
   });
 
-  it("melts after the last flake, the hollows first, and stays where it snows on", () => {
+  it("melts after the last flake, the hollows first, and is gone then", () => {
     const last = 60 + rows / (0.85 * 0.82);
     expect(amount(at(last + 60))).toBeLessThan(amount(at(last)));
     expect(heights(at(last + 60))).toContain(0);
     expect(at(last + 121)).toEqual([]);
-    expect(amount(at(10_000, { until: undefined }))).toBe(amount(at(last)));
+  });
+
+  it("has other drifts in another shower, as the flakes have other places", () => {
+    expect(heights(at(110, { seed: 1 }))).not.toEqual(heights(at(110, { seed: 2 })));
+    expect(snowflakes(columns, rows, 50, { seed: 1 })).not.toEqual(snowflakes(columns, rows, 50, { seed: 2 }));
+    expect(at(110, { seed: 1 })).toEqual(at(110, { seed: 1 }));
   });
 
   it("sinks when it is turned off", () => {
@@ -206,6 +213,8 @@ describe("the setting", () => {
     mkdirSync(join(dir, "cco"), { recursive: true });
   });
   beforeEach(() => {
+    // Views other tests showed left theirs.
+    snowGround.row = undefined;
     claude(undefined);
     writeFileSync(join(dir, "settings.json"), "{}");
   });
@@ -215,22 +224,56 @@ describe("the setting", () => {
 
   it("winter is December and January", () => {
     expect([10, 11, 0, 1].map((month) => isWinter(new Date(2026, month, 15)))).toEqual([false, true, true, false]);
-    expect(snowing("winter", december)).toBe("while");
+    expect(snowing("winter", december)).toBe("once");
     expect(snowing("winter", new Date(2026, 6, 1))).toBe("off");
   });
 
   it("winter follows /snow in Claude Code, on and off do not", () => {
     claude(true);
     expect(claudeSnowOff()).toBe(true);
-    expect([snowing("winter", december), snowing("on", december), snowing("off", december)]).toEqual(["off", "endless", "off"]);
+    expect([snowing("winter", december), snowing("on", december), snowing("off", december)]).toEqual(["off", "again", "off"]);
     claude(false);
-    expect([snowing("winter", december), snowing("off", december)]).toEqual(["while", "off"]);
+    expect([snowing("winter", december), snowing("off", december)]).toEqual(["once", "off"]);
   });
 
   it("winter shows none with reduced motion", () => {
     writeFileSync(join(dir, "settings.json"), JSON.stringify({ prefersReducedMotion: true }));
     expect(snowing("winter", december)).toBe("off");
-    expect(snowing("on", december)).toBe("endless");
+    expect(snowing("on", december)).toBe("again");
+  });
+
+  it("on: showers with a pause of four to five minutes, in which nothing is written", () => {
+    updateSettings({ snow: "on" });
+    const shortened = { ...TIMING };
+    // The viewer's own times, on a clock the test turns.
+    Object.assign(TIMING, { snowStep: 1000, snowCheck: 60_000, snowLasts: 60_000, snowMelts: 120_000, snowPause: 240_000, snowPauseSpread: 60_000 });
+    vi.useFakeTimers();
+    const { buffer, screen, writes: written } = fakeTerminal(200, 40);
+    buffer.write(`${CLEAR}one`);
+    const end = startSnowfall(buffer);
+    try {
+      // Whether something falls (no block of the snow that lies), and whether anything is shown, second by second.
+      const seconds = Array.from({ length: 1200 }, () => {
+        const before = written.length;
+        vi.advanceTimersByTime(1000);
+        const text = screen().slice(1).join("");
+        return { falls: /[^ ▁▂▃▄▅▆▇█]/.test(text), shows: text.trim() !== "", writes: written.length > before };
+      });
+      const lastFlake = seconds.findIndex((s, i) => i > 60 && !s.falls);
+      const next = seconds.findIndex((s, i) => i > lastFlake && s.falls);
+      expect(lastFlake).toBeLessThan(125);
+      expect(next - lastFlake).toBeGreaterThan(230);
+      expect(next - lastFlake).toBeLessThan(320);
+      // The snow on the ground is still there at first, and gone long before the next shower.
+      expect(seconds[lastFlake + 30].shows).toBe(true);
+      const quiet = seconds.slice(lastFlake + 135, next - 5);
+      expect(quiet.length).toBeGreaterThan(60);
+      expect(quiet.some((s) => s.shows || s.writes)).toBe(false);
+    } finally {
+      end();
+      vi.useRealTimers();
+      Object.assign(TIMING, shortened);
+    }
   });
 
   it("starts and ends the snow in a running viewer", async () => {
