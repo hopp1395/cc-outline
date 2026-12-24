@@ -11,6 +11,8 @@ export interface Flake {
   glyph: string;
   /** `r;g;b`, for a truecolor sequence. */
   color: string;
+  /** Part of the snow that lies: it may touch a line between two columns, which a falling flake keeps clear of. */
+  lies?: boolean;
 }
 
 interface Layer {
@@ -89,6 +91,50 @@ export function snowflakes(columns: number, rows: number, seconds: number, { unt
     }
   });
   return flakes;
+}
+
+/** The colour of the snow that lies: a muted white, since it is an area. */
+const PILE_COLOR = "186;193;204";
+/** A cell filled from below by eighths. */
+const EIGHTHS = " ▁▂▃▄▅▆▇█";
+/** How high the snow lies at most, in rows, and on a low screen as a share of its rows. */
+const PILE_ROWS = 3;
+const PILE_SHARE = 0.1;
+/** How long it takes to pile up where the snow does not end, in seconds. */
+const PILES_UP = 60;
+
+/** How high the full pile is at column `x`, 0.3 to 1 of its highest: drifts of uneven width and height. */
+function drift(x: number): number {
+  const wave = 0.6 * Math.sin(x / 3.6 + 1) + 0.4 * Math.sin(x / 8.3 + 4) + 0.25 * Math.sin(x / 1.9);
+  return 0.65 + 0.28 * wave;
+}
+
+const share = (value: number) => Math.max(0, Math.min(1, value));
+
+/**
+ * The snow that lies above row `ground` (the first one it leaves free) `seconds` after the snow began, on a screen of
+ * `rows` rows. It grows as fast as flakes arrive at the bottom, so it is full when the last one lands, and then melts
+ * for `melts` seconds, the hollows first. While it is taken away (`leaving`) it sinks.
+ */
+export function snowPile(columns: number, rows: number, ground: number, seconds: number, { until = Infinity, leaving = 0, melts = 120 }: SnowTimes & { melts?: number } = {}): Flake[] {
+  // Flakes come in evenly from the start to `until`, and land one fall later.
+  const weight = LAYERS.reduce((sum, l) => sum + l.density * l.speed, 0);
+  const landed = LAYERS.reduce((sum, l) => sum + (l.density * l.speed * share((seconds - rows / l.speed) / Math.min(until, PILES_UP))) / weight, 0);
+  const lastLands = until + rows / (LAYERS[0].speed * (1 - SPEED_SPREAD));
+  const melted = share((seconds - lastLands) / melts);
+  const highest = Math.min(PILE_ROWS, rows * PILE_SHARE);
+  // A column gains or loses its next eighth a little before or after its neighbours; full, the drifts are smooth.
+  const uneven = Math.min(1, 4 * (1 - landed) + 8 * melted);
+  const cells: Flake[] = [];
+  for (let x = 0; x < columns; x++) {
+    const height = Math.max(0, drift(x) * landed - melted) * (1 - leaving) * highest;
+    const eighths = height === 0 ? 0 : Math.floor(height * 8 + 0.5 + (scatter(x, 7) - 0.5) * uneven);
+    for (let row = 0; row * 8 < eighths; row++) {
+      const y = ground - 1 - row;
+      if (y >= 0) cells.push({ x, y, glyph: EIGHTHS[Math.min(8, eighths - row * 8)], color: PILE_COLOR, lies: true });
+    }
+  }
+  return cells;
 }
 
 /** Whether `now` is in the months in which the setting `winter` lets it snow. */
