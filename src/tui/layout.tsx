@@ -15,6 +15,7 @@ import { paneSwitchKey, useFocused } from "./focus.js";
 import { isListFold, isViewShown, LIST_WIDTH_SETTINGS, type ColumnWidth, type CompactColumns, type CompactSplit, type CompactView, type ListFold, type ListOrder, type ListWidth, type Settings } from "../settings.js";
 import { useSetting, useSettings } from "./useSetting.js";
 import { useMouse } from "./mouse.js";
+import { snowGround } from "./snowGround.js";
 import { useReload } from "./reload.js";
 import { useUpdateInfo } from "./useUpdate.js";
 import { VERSION } from "../version.js";
@@ -790,12 +791,17 @@ export function Screen({ layout, mode, status, list, preview, footer: viewFooter
   const dev = useContext(DevContext);
   const devWidth = dev ? DEV_LABEL.length : 0;
   // The version goes right of the tabs and status, only if they leave room for it; an update always shows.
+  const screenRef = useRef<DOMElement>(null);
   const barRef = useRef<DOMElement>(null);
   const [fits, setFits] = useState(false);
   useLayoutEffect(() => {
     if (!barRef.current) return;
     const now = measureElement(barRef.current).width + labels.full.length + devWidth <= layout.columns;
     if (now !== fits) setFits(now);
+  });
+  // The snow lands above the help line of the view shown (the others, not displayed, have no height).
+  useLayoutEffect(() => {
+    if (screenRef.current && measureElement(screenRef.current).height > 0) snowGround.row = layout.rows - (layout.compact ? 0 : 1);
   });
   // The compact view leaves out the version; an update on offer still shows.
   const label = layout.compact && !labels.short ? undefined : fits ? labels.full : labels.short;
@@ -811,7 +817,7 @@ export function Screen({ layout, mode, status, list, preview, footer: viewFooter
       : fitFooter([{ text: paneSwitchKey("left"), priority: 3 }, ...footer], layout.columns, !typing)
     : `${paneSwitchKey("right")} focus cco`;
   return (
-    <Box flexDirection="column" width={layout.columns} height={layout.rows}>
+    <Box ref={screenRef} flexDirection="column" width={layout.columns} height={layout.rows}>
       <Box width={layout.columns} backgroundColor={background}>
         <Box flexGrow={1} flexShrink={1} overflow="hidden">
           <Box ref={barRef} flexShrink={0}>

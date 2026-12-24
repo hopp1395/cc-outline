@@ -58,6 +58,8 @@ export const TIMING = {
   snowCheck: 2000,
   /** How long flakes come in at the top with the setting `winter`; the last ones still fall to the bottom. */
   snowLasts: 60_000,
+  /** How long the snow that lies takes to melt after the last flake. */
+  snowMelts: 120_000,
   /** How long the snow takes to go once it is turned off. */
   snowLeaves: 350,
   /** How often a viewer looks whether the usage windows are due, and counts the times left down. */

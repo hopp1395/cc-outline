@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { updateSettings } from "../src/settings.js";
-import { claudeSnowOff, isWinter, snowflakes, snowing, type Flake, type SnowTimes } from "../src/snow.js";
+import { claudeSnowOff, isWinter, snowflakes, snowing, snowPile, type Flake, type SnowTimes } from "../src/snow.js";
 import { FrameBuffer, openCells } from "../src/tui/frameBuffer.js";
 import { startSnowfall } from "../src/tui/snowfall.js";
 
@@ -77,6 +77,42 @@ describe("snowflakes", () => {
   });
 });
 
+describe("snowPile", () => {
+  const [columns, rows, ground] = [120, 40, 37];
+  const at = (s: number, options = {}) => snowPile(columns, rows, ground, s, { until: 60, melts: 120, ...options });
+  /** The height at each column, in eighths of a row. */
+  const heights = (cells: Flake[]) => Array.from({ length: columns }, (_, x) => cells.filter((c) => c.x === x).reduce((sum, c) => sum + " ▁▂▃▄▅▆▇█".indexOf(c.glyph), 0));
+  const amount = (cells: Flake[]) => heights(cells).reduce((a, b) => a + b, 0);
+
+  it("grows once flakes land, to drifts of up to three rows above the ground", () => {
+    expect(at(15)).toEqual([]);
+    expect(amount(at(40))).toBeGreaterThan(0);
+    expect(amount(at(60))).toBeGreaterThan(amount(at(40)));
+    const full = at(110);
+    expect(amount(full)).toBeGreaterThan(amount(at(60)));
+    expect(Math.max(...full.map((c) => c.y))).toBe(ground - 1);
+    expect(Math.min(...full.map((c) => c.y))).toBeGreaterThanOrEqual(ground - 3);
+    expect(Math.min(...heights(full))).toBeGreaterThan(0);
+    // Waves without steps.
+    const h = heights(full);
+    expect(Math.max(...h) - Math.min(...h)).toBeGreaterThan(8);
+    expect(Math.max(...h.slice(1).map((v, x) => Math.abs(v - h[x])))).toBeLessThanOrEqual(6);
+  });
+
+  it("melts after the last flake, the hollows first, and stays where it snows on", () => {
+    const last = 60 + rows / (0.85 * 0.82);
+    expect(amount(at(last + 60))).toBeLessThan(amount(at(last)));
+    expect(heights(at(last + 60))).toContain(0);
+    expect(at(last + 121)).toEqual([]);
+    expect(amount(at(10_000, { until: undefined }))).toBe(amount(at(last)));
+  });
+
+  it("sinks when it is turned off", () => {
+    expect(amount(at(110, { leaving: 0.5 }))).toBeLessThan(amount(at(110)));
+    expect(at(110, { leaving: 1 })).toEqual([]);
+  });
+});
+
 describe("openCells", () => {
   it("leaves out text, the cells next to it and single gaps", () => {
     expect(open("", 5)).toBe("ooooo");
@@ -96,6 +132,23 @@ describe("openCells", () => {
 });
 
 describe("FrameBuffer.setSnow", () => {
+  it("lets lying snow touch the line between columns, but no text", () => {
+    const { buffer, screen } = fakeTerminal(12, 2);
+    buffer.write(`${CLEAR}ab   │   c`);
+    buffer.setSnow(() => Array.from({ length: 12 }, (_, x) => ({ ...flake(x, 0, "█"), lies: true })));
+    expect(screen()[0]).toBe("ab ██│██ c █");
+  });
+
+  it("leaves a dialog free of lying snow, and fills its place once it closes", () => {
+    const { buffer, screen } = fakeTerminal(12, 3);
+    const rows = [0, 1, 2].flatMap((y) => Array.from({ length: 12 }, (_, x) => ({ ...flake(x, y, "█"), lies: true })));
+    buffer.write(`${CLEAR}   ╭────╮\n   │    │\n   ╰────╯`);
+    buffer.setSnow(() => rows);
+    expect(screen()).toEqual(["██ ╭────╮ ██", "███│    │███", "██ ╰────╯ ██"]);
+    buffer.write(`${CLEAR}\n\n`);
+    expect(screen()).toEqual(Array(3).fill("█".repeat(12)));
+  });
+
   it("draws flakes in empty cells only and takes them away again", () => {
     const { buffer, screen } = fakeTerminal();
     buffer.write(`${CLEAR}hello\n\nworld`);

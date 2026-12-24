@@ -47,12 +47,11 @@ function drawsSpaces(params: string, was: Set<string>): Set<string> {
   return now;
 }
 
-/**
- * The columns of `line` where a flake may be: empty ones with empty neighbours, so none touches a word or falls
- * between two. A space with a background or inverse (bars, the selection, the scroll bar) is not empty.
- */
-export function openCells(line: string, columns: number): boolean[] {
-  const empty: boolean[] = Array(columns).fill(true);
+/** What a cell holds, for the snow: nothing, a line between two columns, or anything else. */
+type Cell = "empty" | "line" | "taken";
+
+/** Calls `visit` for each character of `line` with its column and width; `drawn`: a space would show there (a background, inverse, a line). */
+function eachCharacter(line: string, visit: (character: string, x: number, width: number, drawn: boolean) => void): void {
   let x = 0;
   let drawn = new Set<string>();
   for (const [token, params, final] of line.matchAll(TOKENS)) {
@@ -62,11 +61,58 @@ export function openCells(line: string, columns: number): boolean[] {
     }
     for (const { segment } of graphemes.segment(token)) {
       const width = segment >= " " && segment <= "~" ? 1 : stringWidth(segment);
-      if (segment !== " " || drawn.size > 0) empty.fill(false, x, x + width);
+      visit(segment, x, width, drawn.size > 0);
       x += width;
     }
   }
-  return empty.map((is, i) => is && empty[i - 1] !== false && empty[i + 1] !== false);
+}
+
+/** The cells of `line`. A space with a background or inverse (bars, the selection, the scroll bar) is taken. */
+function cellsOf(line: string, columns: number): Cell[] {
+  const cells: Cell[] = Array(columns).fill("empty");
+  eachCharacter(line, (character, x, width, drawn) => {
+    if (character !== " " || drawn) cells.fill(character === "│" ? "line" : "taken", x, x + width);
+  });
+  return cells;
+}
+
+interface Frame {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** The dialogs on the screen, by their round corners: snow lies behind them, also where they are empty. */
+export function framesOf(lines: string[]): Frame[] {
+  const frames: Frame[] = [];
+  /** The upper corners still without a lower one: the row of each, by its columns. */
+  const tops = new Map<string, number>();
+  lines.forEach((line, y) => {
+    if (!/[╭╰]/.test(line)) return;
+    let left: number | undefined;
+    eachCharacter(line, (character, x) => {
+      if (character === "╭" || character === "╰") left = x;
+      if (left === undefined) return;
+      const key = `${left} ${x}`;
+      if (character === "╮") tops.set(key, y);
+      const top = character === "╯" ? tops.get(key) : undefined;
+      if (top === undefined) return;
+      frames.push({ left, right: x, top, bottom: y });
+      tops.delete(key);
+    });
+  });
+  return frames;
+}
+
+/**
+ * The columns of `line` where a flake may be: empty ones with empty neighbours, so none touches a word or falls
+ * between two. Snow that `lies` may touch the line between two columns, so it reaches from one to the next.
+ */
+export function openCells(line: string, columns: number, lies = false): boolean[] {
+  const cells = cellsOf(line, columns);
+  const free = (cell: Cell | undefined) => cell === undefined || cell === "empty" || (lies && cell === "line");
+  return cells.map((cell, i) => cell === "empty" && free(cells[i - 1]) && free(cells[i + 1]));
 }
 
 /** The flakes of a screen of this size. */
@@ -106,6 +152,10 @@ export class FrameBuffer {
   private flakes = new Map<number, Map<number, string>>();
   /** `openCells` of the lines, by row, while they stay the same. */
   private open: (boolean[] | undefined)[] = [];
+  /** The same for the snow that lies. */
+  private openLying: (boolean[] | undefined)[] = [];
+  /** The dialogs, while the lines stay the same. */
+  private frames: Frame[] | undefined;
 
   constructor(private out: FrameStream) {
     out.on("resize", () => this.invalidate());
@@ -126,12 +176,15 @@ export class FrameBuffer {
 
   /** Row `y` (all without one) is written anew: its flakes are gone, and its empty cells may be others. */
   private forget(y?: number): void {
+    this.frames = undefined;
     if (y === undefined) {
       this.flakes.clear();
       this.open = [];
+      this.openLying = [];
     } else {
       this.flakes.delete(y);
       this.open[y] = undefined;
+      this.openLying[y] = undefined;
     }
   }
 
@@ -140,10 +193,11 @@ export class FrameBuffer {
     const { scene, out: { columns = 80, rows = 0 } } = this;
     if (!scene || (!this.snow && this.flakes.size === 0)) return "";
     const next = new Map<number, Map<number, string>>();
-    for (const { x, y, glyph, color } of this.snow?.(columns, rows) ?? []) {
-      const open = (this.open[y] ??= openCells(scene[y] ?? "", columns));
-      // Not in the last column: a glyph the terminal draws wider would wrap.
-      if (!open[x] || x >= columns - 1) continue;
+    for (const { x, y, glyph, color, lies = false } of this.snow?.(columns, rows) ?? []) {
+      const open = ((lies ? this.openLying : this.open)[y] ??= openCells(scene[y] ?? "", columns, lies));
+      // No flake in the last column: a glyph the terminal draws wider would wrap.
+      if (!open[x] || (!lies && x >= columns - 1)) continue;
+      if (lies && (this.frames ??= framesOf(scene)).some((f) => y >= f.top && y <= f.bottom && x >= f.left && x <= f.right)) continue;
       if (!next.has(y)) next.set(y, new Map());
       next.get(y)!.set(x, `${ESC}38;2;${color}m${glyph}${ESC}0m`);
     }
