@@ -20,6 +20,7 @@ import { NewSessionHost, type NewSessionFrom } from "./useNewSession.js";
 import { detailFold, stepFold, toggleFold, UNFOLDED, type FoldState } from "./listFold.js";
 import { MonitorView } from "./MonitorView.js";
 import { MouseContext, parseMouse, useMouseReporting } from "./mouse.js";
+import { KeepFilterContext } from "./FilterDialog.js";
 import { COPIED_MS, CopySelectionContext } from "./Preview.js";
 import { ProgressHostProvider, useProgressHost } from "./ProgressDialog.js";
 import { ReloadContext, useReloadKey } from "./reload.js";
@@ -94,7 +95,10 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   const [infoOpen, setInfoOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("keys");
   const [modal, setModal] = useState(false);
-  const [typing, setTyping] = useState(false);
+  const [viewTyping, setTyping] = useState(false);
+  // The Remote Control view's prompt line has the keys; the top bar's tabs still take clicks then.
+  const [composing, setComposing] = useState(false);
+  const typing = viewTyping || composing;
   // The Remote Control Viewer's chat column takes Tab and i for its prompt line.
   const [claimed, setClaimed] = useState(false);
   const [quitAsked, setQuitAsked] = useState(false);
@@ -152,6 +156,8 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     return () => clearTimeout(timer);
   }, [notice]);
   const copySelection = useRef<{ current?: () => boolean }>({}).current;
+  // The open filter dialog's Enter, for a click on the top bar.
+  const keepFilter = useRef<{ current?: () => void }>({}).current;
   useEffect(() => onCtrlC(() => {
     if (!copySelection.current?.()) setNotice({ text: "Ctrl+C does not quit: q does" });
   }), []);
@@ -220,21 +226,27 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
   useInput((input, key) => {
     // Ctrl+N from every view, also while a prompt line or a filter has the keys; not while a dialog is open.
     if (key.ctrl && input === "n" && !modal && !blocked) return askNewSession();
-    if (modal || typing || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen) return;
+    if (modal || quitAsked || restartAsked !== undefined || devOpen || progress.host.open || newSessionOpen) return;
     if (infoOpen) {
       if (input === "i" || key.escape) setInfoOpen(false);
       else if (input === "q") quit();
       else if (key.leftArrow || key.rightArrow || key.tab) setInfoPage((p) => (p === "keys" ? "legend" : "keys"));
       return;
     }
+    // Also while the prompt line has the keys (locked, a click is the only way to the other views) or a
+    // filter is typed, which is kept, as with Enter.
     if (input.startsWith("[<")) {
       if (!mouse) return;
       const click = parseMouse(input).find((e) => e.kind === "click" && e.y === 0);
       const view = click && tabAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS);
-      if (view && view !== mode) setMode(view);
-      else if (click && tabActionAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS) === "new-session") askNewSession();
+      const asksNewSession = click && tabActionAt(click.x, readSettings(), mode, account.avatar, RC_VIEWER_TABS) === "new-session";
+      if (!asksNewSession && (!view || view === mode)) return;
+      keepFilter.current?.();
+      if (asksNewSession) askNewSession();
+      else if (view) setMode(view);
       return;
     }
+    if (typing) return;
     if (mode === "chat" && claimed && (key.tab || input === "i")) return;
     if (input === "q") quit();
     else if (input === "i") {
@@ -257,6 +269,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
     <AccountAvatarContext.Provider value={account.avatar}>
     <ScreenNoticeContext.Provider value={notice?.text}>
     <CopySelectionContext.Provider value={copySelection}>
+    <KeepFilterContext.Provider value={keepFilter}>
     <TabSetContext.Provider value={RC_VIEWER_TABS}>
     <DevContext.Provider value={dev ? openDev : undefined}>
       <Box flexDirection="column" width={columns} height={rows}>
@@ -269,6 +282,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
               visible={mode === "chat"}
               active={mode === "chat" && !blocked}
               onTyping={setTyping}
+              onComposing={setComposing}
               onModal={setModal}
               notify={notify}
               request={request}
@@ -352,6 +366,7 @@ export function RcViewerApp({ unfocused = false, accounts, select, requestsSince
       </Box>
     </DevContext.Provider>
     </TabSetContext.Provider>
+    </KeepFilterContext.Provider>
     </CopySelectionContext.Provider>
     </ScreenNoticeContext.Provider>
     </AccountAvatarContext.Provider>

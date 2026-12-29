@@ -27,6 +27,8 @@ interface Props {
   send: (text: string) => Promise<string>;
   /** A dialog opened or closed: App ignores its keys meanwhile. */
   onModal?: (open: boolean) => void;
+  /** The filter dialog opened or closed: the app ignores its keys meanwhile. */
+  onTyping?: (typing: boolean) => void;
   /** A list to go to with its first item active, as it was just made (`n` tells one request from the next). */
   goTo?: { id: string; n: number };
 }
@@ -93,7 +95,7 @@ type Dialog =
   | { kind: "edit"; title: string; text: string; apply: (text: string) => void }
   | { kind: "confirm"; confirmation: Confirmation };
 
-export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, goTo }: Props) {
+export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, onTyping, goTo }: Props) {
   const lists = useTodos(cwd);
   const focused = useFocused();
   const { listWidth, previewWidth, bodyHeight, headerHeight = bodyHeight, listHeight = bodyHeight } = layout;
@@ -101,7 +103,6 @@ export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, go
   const [inItems, setInItems] = useState(false);
   const [item, setItem] = useState(0);
   const [dialog, setDialog] = useState<Dialog>();
-  const [typing, setTyping] = useState(false);
   const [flash, setFlash] = useState<string>();
   const [top, setTop] = useState(0);
   const [order, setOrder] = useSetting("todoOrder");
@@ -122,7 +123,7 @@ export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, go
     select: (i) => selectList(i),
     reversed,
     layout,
-    onTyping: setTyping,
+    onTyping,
     marked: (l) => favorites.isMarked(l.id),
     restoreCopy: positions.pinned ? (l) => l.id === positions.selected : undefined,
   });
@@ -130,7 +131,7 @@ export function TodoView({ cwd, layout, active, blocked, busy, send, onModal, go
   const itemIndex = list ? Math.max(0, Math.min(item, list.items.length - 1)) : 0;
   const current = list?.items[itemIndex];
 
-  useEffect(() => onModal?.(dialog !== undefined || typing), [dialog !== undefined, typing]);
+  useEffect(() => onModal?.(dialog !== undefined), [dialog !== undefined]);
   const restored = useRef(false);
   const justRestored = useRef(false);
   // A list just made: selected, with the keys in its items and the first one active, so Enter sends it.

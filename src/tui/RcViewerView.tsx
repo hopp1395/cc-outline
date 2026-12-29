@@ -68,6 +68,8 @@ interface Props {
   /** The view takes keys. */
   active: boolean;
   onTyping?: (typing: boolean) => void;
+  /** Whether the prompt line has the keys: it takes them all, only the top bar's clicks still count. */
+  onComposing?: (composing: boolean) => void;
   onModal?: (open: boolean) => void;
   /** A short message in the bottom row (the width after `<` or `>`). */
   notify: (text: string) => void;
@@ -125,7 +127,7 @@ function RcViewerMarker({ entry, fresh }: { entry: RcViewerEntry; fresh: boolean
  * (setting remote API), grouped by what they need (waiting, working, pending, idle, ended); beside them the selected session's
  * turns and the chat of the selected turn, live. `←` and `→` move the keys between the three columns.
  */
-export function RcViewerView({ layout: full, aside, visible, active, onTyping, onModal, notify, request, onClaimKeys, unsent, onShowInSessions, sessionsHides, onListed, onSelected, onNewSession }: Props) {
+export function RcViewerView({ layout: full, aside, visible, active, onTyping, onComposing, onModal, notify, request, onClaimKeys, unsent, onShowInSessions, sessionsHides, onListed, onSelected, onNewSession }: Props) {
   const focused = useFocused();
   const [column, setColumn] = useState<RcViewerColumn>("sessions");
   const accountState = useAccountState();
@@ -265,7 +267,7 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   // machine, sent through claude.ai for a remote one. The chat column's Tab or i give it the keys, Tab (or Esc on an empty line) takes them back.
   const [composing, setComposing] = useState(false);
   const [composerRows, setComposerRows] = useState(3);
-  const typingInComposer = composing && column === "chat" && session !== undefined;
+  const typingInComposer = composing && visible && column === "chat" && session !== undefined;
   // Each prompt sent from the line: the chat follows the newest turn again.
   const [sentPrompts, setSentPrompts] = useState(0);
   const localChannel = useLocalPrompt(session && !session.remote ? entry?.running : undefined, typingInComposer);
@@ -316,7 +318,8 @@ export function RcViewerView({ layout: full, aside, visible, active, onTyping, o
   const flow = useAccountFlow({ layout: full, notify, onCopied: () => refresh() });
   const archive = useSessionArchive({ layout: full, viewerCwd: process.cwd(), notify, onImported: () => refresh() });
   const dialog = choice !== undefined || renaming !== undefined || usageMenu || editor !== undefined || flow.open || archive.open;
-  useEffect(() => onTyping?.(chatTyping || typingInComposer), [chatTyping, typingInComposer]);
+  useEffect(() => onTyping?.(chatTyping), [chatTyping]);
+  useEffect(() => onComposing?.(typingInComposer), [typingInComposer]);
   useEffect(() => onModal?.(chatModal || dialog), [chatModal, dialog]);
   useEffect(() => onClaimKeys?.(column === "chat" && canCompose), [column, canCompose]);
   const compose = () => {
