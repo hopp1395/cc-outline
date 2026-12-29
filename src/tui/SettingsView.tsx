@@ -839,7 +839,7 @@ export const PROMPT_LINE_ROWS: Row[] = [
     group: "Prompt line",
     label: "lock",
     description:
-      "Whether the prompt line below the chat keeps the keys. Locked, you can write prompts while you work the lists and the chat with the mouse and the keys the line leaves alone (`Shift+↑↓` sessions, `Ctrl+↑↓` turns, `Alt+↑↓` the answer, `Alt` with a view's letter): a click selects a session or a turn, scrolls or copies, but the keys stay in the line, and `Tab` or `Esc` no longer leave it. A double click on a session opens what `Enter` offers for it. Unlocked, a click or `Tab` gives the keys to the lists and the chat, where `q` and `1` to `4` work. 🔒 at the left of the line's frame shows it is locked.",
+      "Whether the prompt line below the chat keeps the keys. Locked, you can write prompts while you work the lists and the chat with the mouse and the keys the line leaves alone (`Shift+↑↓` sessions, `Ctrl+↑↓` turns, `Alt+↑↓` the answer, `Alt` with a view's letter): a click selects a session or a turn, scrolls or copies, but the keys stay in the line, and `Tab` or `Esc` no longer leave it. A double click on a session opens what `Enter` offers for it, and a click on a tab of the top bar switches to that view. Unlocked, a click or `Tab` gives the keys to the lists and the chat, where `q` and `1` to `4` work. 🔒 at the left of the line's frame shows it is locked.",
     values: ON_OFF("locked: the line keeps the keys; 🔒 on its frame", "a click, `Tab` or `Esc` gives the keys to the lists and the chat"),
     viewKey: "`Alt+L` everywhere, `l` outside the prompt line",
   },

@@ -1,10 +1,17 @@
 import { Text, useInput, usePaste } from "ink";
+import { createContext, useContext, useEffect } from "react";
 import stringWidth from "string-width";
 import { editLine, insertable, nextBoundary, toggleFilterIn, type LineState } from "../filter.js";
 import type { FilterIn } from "../settings.js";
 import { Dialog, type Layout } from "./layout.js";
 
 const MAX_WIDTH = 64;
+
+/**
+ * Where a click on the top bar keeps the filter being typed, as Enter does: the open dialog puts its
+ * `onKeep` here (`App` and `RcViewerApp` provide it, and call it before they switch the view).
+ */
+export const KeepFilterContext = createContext<{ current?: () => void }>({});
 
 /**
  * The filter text of a list (Ctrl+F). The list filters while it is typed;
@@ -38,6 +45,13 @@ export function FilterDialog({
   onFilterIn: (next: FilterIn) => void;
 }) {
   const page = Math.max(1, layout.bodyHeight - 2);
+  const keep = useContext(KeepFilterContext);
+  useEffect(() => {
+    keep.current = onKeep;
+    return () => {
+      if (keep.current === onKeep) keep.current = undefined;
+    };
+  });
   useInput((input, key) => {
     if (key.return) return onKeep();
     if (key.escape || (key.ctrl && input === "f")) return onCancel();

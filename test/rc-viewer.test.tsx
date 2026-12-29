@@ -785,6 +785,47 @@ describe("the Remote Control Viewer's prompt line", () => {
     updateSettings({ promptLock: false });
   });
 
+  it("switches the views with a click on the top bar while the prompt line is locked, and gives it the keys back", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    updateSettings({ promptLock: true });
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    const clickTab = (label: string) => view.click(view.frame().split("\n")[0]!.indexOf(label) + 1, 1);
+    await until(() => view.frame().includes("answer of first work") && view.frame().includes("^J new line"));
+    await view.press("my draft");
+    await clickTab("4 Settings");
+    await until(() => !view.frame().includes("my draft"));
+    expect(view.frame()).not.toContain("my draft");
+    // The other view has the keys: 1 goes back, where the locked line has them again, the draft kept.
+    await view.press("1");
+    await until(() => view.frame().includes("my draft") && view.frame().includes("^J new line"));
+    await view.press("!");
+    await until(() => view.frame().includes("my draft!"));
+    expect(view.frame()).toContain("my draft!");
+    await clickTab("9 New Session");
+    await until(() => !view.frame().includes("^J new line"));
+    expect(view.frame()).not.toContain("^J new line");
+    view.unmount();
+    updateSettings({ promptLock: false });
+  });
+
+  it("keeps the filter being typed when 9 New Session is clicked", async () => {
+    idleSession("s-a", "first work", 5, process.pid);
+    const view = renderInk(<RcViewerApp accounts={{ accounts: [], multiple: false, own: claudeDir() }} />, size);
+    const clickTab = (label: string) => view.click(view.frame().split("\n")[0]!.indexOf(label) + 1, 1);
+    await until(() => view.frame().includes("answer of first work"));
+    await clickTab("4 Settings");
+    await until(() => view.frame().includes("^F filter"));
+    await view.press("\u0006");
+    await until(() => view.frame().includes("Enter keep"));
+    await view.press("lock");
+    await until(() => view.frame().includes("› lock"));
+    await clickTab("9 New Session");
+    const kept = () => /⌕ +lock ·/.test(view.frame()) && !view.frame().includes("Enter keep") && view.frame().includes("Start a new session");
+    await until(kept);
+    expect(kept()).toBe(true);
+    view.unmount();
+  });
+
   it("selects the sessions with Shift and the turns with Ctrl from the line, which keeps the keys", async () => {
     idleSession("s-a", "first work", 5, process.pid);
     idleSession("s-b", "second work", 10, process.ppid);

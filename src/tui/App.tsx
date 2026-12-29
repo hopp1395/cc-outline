@@ -34,6 +34,7 @@ import { WhatsNewDialog } from "./WhatsNewDialog.js";
 import { AccountAvatarContext, AccountBadgeContext, altKey, DevContext, ScreenAsideContext, ScreenNoticeContext, SessionColorContext, tabAt, OneSessionContext, shorter, useLayouts, type Mode } from "./layout.js";
 import { PlanView } from "./PlanView.js";
 import { TodoView } from "./TodoView.js";
+import { KeepFilterContext } from "./FilterDialog.js";
 import { COPIED_MS, CopySelectionContext } from "./Preview.js";
 import { onCtrlC } from "./ctrlC.js";
 import { isEmptySession } from "./resumeChoice.js";
@@ -497,6 +498,8 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
 
   // Ctrl+C (taken out before Ink, see ctrlC.ts) copies the preview's selection again, else says how to quit.
   const copySelection = useRef<{ current?: () => boolean }>({}).current;
+  // The open filter dialog's Enter, for a click on the top bar.
+  const keepFilter = useRef<{ current?: () => void }>({}).current;
   useEffect(() => onCtrlC(() => {
     if (!copySelection.current?.()) setNotice({ text: "Ctrl+C does not quit: q does" });
   }), []);
@@ -601,13 +604,14 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
 
   useInput((input, key) => {
     if (editor) return;
-    const busy = modal || typing || quitAsked || restartAsked || devOpen || placementOpen || whatsNewOpen || progress.host.open;
+    const dialogOpen = modal || quitAsked || restartAsked || devOpen || placementOpen || whatsNewOpen || progress.host.open;
+    const busy = dialogOpen || typing;
     // Alt+L (l in the chat): lock the prompt line, or unlock it.
     if (!busy && !infoOpen && composer && mode === "chat" && (altKey(input, key) === "l" || (!typingInComposer && input === "l" && !key.ctrl && !key.meta))) {
       setPromptLock(!promptLock);
       return setNotice({ text: promptLock ? "prompt line unlocked" : "prompt line locked: the keys stay in it" });
     }
-    if (busy || typingInComposer) return;
+    if (dialogOpen) return;
     // The info dialog is modal: it takes all keys until it is closed.
     if (infoOpen) {
       if (input === "i" || key.escape) setInfoOpen(false);
@@ -616,19 +620,24 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
       else if (key.leftArrow || key.rightArrow || key.tab) setInfoPage((p) => (p === "keys" ? "legend" : "keys"));
       return;
     }
+    // A click on a tab of the top bar switches to its view, also while the prompt line or a filter being typed
+    // has the keys; the filter is kept, as with Enter.
+    if (input.startsWith("[<")) {
+      if (!mouse) return;
+      const click = parseMouse(input).find((e) => e.kind === "click" && e.y === 0);
+      const view = click && tabAt(click.x, readSettings(), mode, account.avatar);
+      if (view && view !== mode) {
+        keepFilter.current?.();
+        setMode(view);
+      }
+      return;
+    }
+    if (typing || typingInComposer) return;
     // A remote viewer's chat: Tab and i go back to the prompt line; the views switch with their number, ← and → there.
     // A blocked one (the session runs nowhere, steer remote is off) leaves Tab and i to the view switch and the info,
     // except while Claude waits in a terminal it can bring to the front.
     if (composer && mode === "chat" && (key.tab || input === "i") && (!channel.blocked || remotePending || (asked?.kind === "question" && channel.answerQuestion) || (terminal?.waits && terminal.front)))
       return setComposing(true);
-    // A click on a tab of the top bar switches to its view.
-    if (input.startsWith("[<")) {
-      if (!mouse) return;
-      const click = parseMouse(input).find((e) => e.kind === "click" && e.y === 0);
-      const view = click && tabAt(click.x, readSettings(), mode, account.avatar);
-      if (view && view !== mode) setMode(view);
-      return;
-    }
     // Only q quits: Esc closes what is open and otherwise does nothing.
     if (input === "q") quit();
     else if (input === "i") {
@@ -662,6 +671,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
     <SessionColorContext.Provider value={transcript.color}>
     <ScreenNoticeContext.Provider value={notice?.text}>
     <CopySelectionContext.Provider value={copySelection}>
+    <KeepFilterContext.Provider value={keepFilter}>
     <OneSessionContext.Provider value={fixed ? { title: sessionTitle } : undefined}>
     <DevContext.Provider value={dev ? openDev : undefined}>
       <Box flexDirection="column" width={layout.columns} height={layout.rows}>
@@ -796,6 +806,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
             busy={working}
             send={sendTodo}
             onModal={setModal}
+            onTyping={setTyping}
             goTo={todoGoTo}
           />
           </MouseContext.Provider>
@@ -899,6 +910,7 @@ export function App({ cwd, sessionId, initialMode, unfocused = false, claudePid,
       </Box>
     </DevContext.Provider>
     </OneSessionContext.Provider>
+    </KeepFilterContext.Provider>
     </CopySelectionContext.Provider>
     </ScreenNoticeContext.Provider>
     </SessionColorContext.Provider>

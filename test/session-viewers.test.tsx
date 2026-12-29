@@ -204,6 +204,13 @@ describe("a viewer of one session", () => {
     // Tab does not leave the locked line.
     await app.press("\t");
     expect(app.frame()).toContain("^J new line");
+    // A click on a tab switches the view all the same; back in the chat the line has the keys.
+    await app.click(app.frame().split("\n")[0]!.indexOf("Settings") + 1, 1);
+    await until(() => !app.frame().includes("answer one"));
+    expect(app.frame()).not.toContain("answer one");
+    await app.press("\t");
+    await until(() => app.frame().includes("answer one") && app.frame().includes("^J new line"));
+    expect(app.frame()).toContain("^J new line");
     // Alt+L unlocks it (the keys stay until Tab), l in the chat locks it again.
     await app.press("\u001bl");
     await until(() => !app.frame().includes("🔒"));

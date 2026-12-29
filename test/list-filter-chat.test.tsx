@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { renderInk, tick } from "./helpers/ink.js";
+import { renderInk, tick, until } from "./helpers/ink.js";
 import { readSettings } from "../src/settings.js";
+import { newList, updateTodos } from "../src/todos.js";
 import type { Turn } from "../src/transcript/parse.js";
 import { App } from "../src/tui/App.js";
 import { ChatView } from "../src/tui/ChatView.js";
@@ -91,6 +92,37 @@ describe("list filter in the app", () => {
     await view.press("i");
     await expect.poll(view.frame, { timeout: 2000 }).toContain("filter the list");
     view.unmount();
+  });
+
+  it("keeps the filter being typed when a click on the top bar switches the view", async () => {
+    const project = mkdtempSync(join(tmpdir(), "cco-filter-click-"));
+    for (const [mode, own, other] of [
+      ["settings", "Settings", "Todo"],
+      ["todo", "Todo", "Settings"],
+    ] as const) {
+      // Todo shows its filter's row only with a list.
+      updateTodos(project, () => [newList("zoo list", [{ text: "an item" }])]);
+      const view = renderInk(<App cwd={project} sessionId="none" initialMode={mode} />, { columns: 160, rows: 40 });
+      const clickTab = (label: string) => view.click(view.frame().split("\n")[0]!.indexOf(label) + 1, 1);
+      await until(() => view.frame().includes("^F filter"));
+      await view.press(CTRL_F);
+      await until(() => view.frame().includes("Enter keep"));
+      await view.press("o");
+      await until(() => view.frame().includes("› o"));
+      // The open tab does nothing; another one switches.
+      await clickTab(own);
+      await view.press("o");
+      await until(() => view.frame().includes("› oo"));
+      expect(view.frame()).toContain("› oo");
+      await clickTab(other);
+      await until(() => view.frame().includes("^F filter") && !view.frame().includes("Enter keep"));
+      expect(view.frame()).toContain("^F filter");
+      await clickTab(own);
+      await until(() => /⌕ +oo ·/.test(view.frame()));
+      expect(view.frame()).toMatch(/⌕ +oo ·/);
+      expect(view.frame()).not.toContain("Enter keep");
+      view.unmount();
+    }
   });
 });
 
